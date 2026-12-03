@@ -3,8 +3,130 @@ import { and, desc, eq } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { exercises, mediaAssets } from "@/lib/db/schema"
 import { getSessionUser, jsonError } from "@/lib/api-auth"
+import {
+  isValidExerciseType,
+  normalizeExercisePayload,
+  type ExerciseType,
+  type FlashcardPayload,
+  type MatchPairsPayload,
+  type PronunciationPayload,
+  type WordScramblePayload,
+} from "@/lib/exercise-payloads"
 import { mapMediaRow } from "@/lib/media-service"
 import type { CefrLevel, Difficulty } from "@/lib/question-bank"
+
+type ExerciseInputBody = {
+  topicSlug?: string
+  level?: string
+  exerciseType?: string
+  prompt?: string
+  options?: string[]
+  correctAnswerIndex?: number
+  expectedAnswer?: string
+  acceptableAnswers?: string[]
+  hint?: string
+  payload?: unknown
+  mediaAssetId?: string | null
+  explanation?: string
+  word?: string
+  phonetic?: string
+  spanishTranslation?: string
+  difficulty?: string
+  createdBy?: string
+}
+
+function validateAndPrepareExerciseInsert(
+  item: ExerciseInputBody,
+  fallbackTopicSlug?: string,
+  fallbackLevel?: string,
+): { value?: typeof exercises.$inferInsert; error?: string } {
+  const topicSlug = item.topicSlug?.trim() || fallbackTopicSlug?.trim() || ""
+  const level = (item.level?.trim() || fallbackLevel?.trim() || "") as CefrLevel
+  const prompt = item.prompt?.trim() || ""
+
+  if (!topicSlug || !level || !prompt) {
+    return { error: "Missing required fields (topicSlug, level, prompt)." }
+  }
+
+  const exerciseType: ExerciseType = isValidExerciseType(item.exerciseType)
+    ? item.exerciseType
+    : "multiple_choice"
+
+  let cleanOptions: string[] = []
+  let cleanIndex = 0
+  let expectedAnswer: string | null = item.expectedAnswer?.trim() || null
+  let normalizedPayload: unknown = null
+
+  if (exerciseType === "multiple_choice") {
+    if (
+      !Array.isArray(item.options) ||
+      item.options.length < 2 ||
+      typeof item.correctAnswerIndex !== "number" ||
+      item.correctAnswerIndex < 0 ||
+      item.correctAnswerIndex >= item.options.length
+    ) {
+      return { error: "Multiple choice exercises require at least 2 options and a valid answer index." }
+    }
+    cleanOptions = item.options.map((o) => String(o).trim()).filter(Boolean)
+    cleanIndex = Math.min(item.correctAnswerIndex, Math.max(0, cleanOptions.length - 1))
+    expectedAnswer = expectedAnswer || cleanOptions[cleanIndex] || null
+  } else if (exerciseType === "open_response") {
+    if (!expectedAnswer) {
+      return { error: "Expected answer is required for open-response exercises." }
+    }
+  } else {
+    normalizedPayload = normalizeExercisePayload(exerciseType, item.payload, {
+      prompt,
+      expectedAnswer,
+      word: item.word,
+      phonetic: item.phonetic,
+      spanishTranslation: item.spanishTranslation,
+      hint: item.hint,
+    })
+    if (!normalizedPayload) {
+      return { error: `Invalid payload for exercise type "${exerciseType}".` }
+    }
+    if (exerciseType === "flashcard") {
+      const fp = normalizedPayload as FlashcardPayload
+      expectedAnswer = expectedAnswer || fp.front
+    } else if (exerciseType === "match_pairs") {
+      const mp = normalizedPayload as MatchPairsPayload
+      expectedAnswer = expectedAnswer || mp.pairs.map((p) => `${p.left} = ${p.right}`).join(" | ")
+    } else if (exerciseType === "word_scramble") {
+      const wp = normalizedPayload as WordScramblePayload
+      expectedAnswer = expectedAnswer || wp.targetSentence
+    } else if (exerciseType === "pronunciation") {
+      const pp = normalizedPayload as PronunciationPayload
+      expectedAnswer = expectedAnswer || pp.targetPhrase
+    }
+  }
+
+  const cleanAcceptable = Array.isArray(item.acceptableAnswers)
+    ? item.acceptableAnswers.map((v) => String(v ?? "").trim()).filter(Boolean)
+    : null
+
+  return {
+    value: {
+      topicSlug,
+      level,
+      exerciseType,
+      prompt,
+      options: cleanOptions,
+      correctAnswerIndex: cleanIndex,
+      expectedAnswer,
+      acceptableAnswers: cleanAcceptable,
+      hint: item.hint?.trim() || null,
+      payload: normalizedPayload,
+      mediaAssetId: item.mediaAssetId || null,
+      explanation: item.explanation?.trim() ?? "",
+      word: item.word?.trim() || null,
+      phonetic: item.phonetic?.trim() || null,
+      spanishTranslation: item.spanishTranslation?.trim() || null,
+      difficulty: (item.difficulty as Difficulty) || "medium",
+      createdBy: item.createdBy === "ai" ? "ai" : "teacher",
+    },
+  }
+}
 
 export async function GET(request: Request) {
   const user = await getSessionUser()
@@ -49,78 +171,42 @@ export async function POST(request: Request) {
     return jsonError("Teacher access required.", 403)
   }
 
-  let body: {
-    topicSlug?: string
-    level?: string
-    exerciseType?: string
-    prompt?: string
-    options?: string[]
-    correctAnswerIndex?: number
-    expectedAnswer?: string
-    acceptableAnswers?: string[]
-    hint?: string
-    explanation?: string
-    word?: string
-    phonetic?: string
-    spanishTranslation?: string
-    difficulty?: string
-  }
+  let body: ExerciseInputBody & { items?: ExerciseInputBody[] }
   try {
     body = await request.json()
   } catch {
     return jsonError("Invalid JSON body.", 400)
   }
 
-  const exerciseType = body.exerciseType === "open_response" ? "open_response" : "multiple_choice"
-
-  if (!body.topicSlug || !body.level || !body.prompt?.trim()) {
-    return jsonError("Missing required fields.", 400)
-  }
-
-  if (exerciseType === "open_response") {
-    if (!body.expectedAnswer?.trim()) {
-      return jsonError("Expected answer is required for open-response exercises.", 400)
+  if (Array.isArray(body.items)) {
+    if (body.items.length === 0) {
+      return jsonError("No exercises provided to save.", 400)
     }
-  } else if (
-    !Array.isArray(body.options) ||
-    body.options.length < 2 ||
-    typeof body.correctAnswerIndex !== "number" ||
-    body.correctAnswerIndex < 0 ||
-    body.correctAnswerIndex >= body.options.length
-  ) {
-    return jsonError("Missing required fields or invalid options/answer index.", 400)
+    const prepared: Array<typeof exercises.$inferInsert> = []
+    for (const item of body.items) {
+      const res = validateAndPrepareExerciseInsert(item, body.topicSlug, body.level)
+      if (res.error || !res.value) {
+        return jsonError(res.error ?? "Invalid exercise item.", 400)
+      }
+      prepared.push(res.value)
+    }
+
+    try {
+      const inserted = await db.insert(exercises).values(prepared).returning()
+      return Response.json({ exercises: inserted, count: inserted.length })
+    } catch (error) {
+      console.error("[api/teacher/exercises POST bulk]", error)
+      return jsonError("Failed to save exercises.", 500)
+    }
   }
 
-  const cleanOptions = exerciseType === "open_response" ? [] : (body.options ?? []).map(String)
-  const cleanIndex = exerciseType === "open_response" ? 0 : body.correctAnswerIndex ?? 0
-  const cleanAcceptable = Array.isArray(body.acceptableAnswers)
-    ? body.acceptableAnswers.map((v) => String(v ?? "").trim()).filter(Boolean)
-    : null
+  const single = validateAndPrepareExerciseInsert(body)
+  if (single.error || !single.value) {
+    return jsonError(single.error ?? "Invalid exercise payload.", 400)
+  }
 
   try {
-    const [inserted] = await db
-      .insert(exercises)
-      .values({
-        topicSlug: body.topicSlug,
-        level: body.level as CefrLevel,
-        exerciseType,
-        prompt: body.prompt.trim(),
-        options: cleanOptions,
-        correctAnswerIndex: cleanIndex,
-        expectedAnswer:
-          body.expectedAnswer?.trim() ||
-          (exerciseType === "multiple_choice" ? cleanOptions[cleanIndex] ?? null : null),
-        acceptableAnswers: cleanAcceptable,
-        hint: body.hint?.trim() || null,
-        explanation: body.explanation?.trim() ?? "",
-        word: body.word?.trim() ?? null,
-        phonetic: body.phonetic?.trim() ?? null,
-        spanishTranslation: body.spanishTranslation?.trim() ?? null,
-        difficulty: (body.difficulty as Difficulty) || "medium",
-        createdBy: "teacher",
-      })
-      .returning()
-
+    const [inserted] = await db.insert(exercises).values(single.value).returning()
     return Response.json({ exercise: inserted })
   } catch (error) {
     console.error("[api/teacher/exercises POST]", error)
@@ -134,21 +220,7 @@ export async function PUT(request: Request) {
     return jsonError("Teacher access required.", 403)
   }
 
-  let body: {
-    id?: string
-    exerciseType?: string
-    prompt?: string
-    options?: string[]
-    correctAnswerIndex?: number
-    expectedAnswer?: string
-    acceptableAnswers?: string[]
-    hint?: string
-    explanation?: string
-    word?: string
-    phonetic?: string
-    spanishTranslation?: string
-    difficulty?: string
-  }
+  let body: ExerciseInputBody & { id?: string }
   try {
     body = await request.json()
   } catch {
@@ -163,19 +235,39 @@ export async function PUT(request: Request) {
     const updateData: Partial<typeof exercises.$inferInsert> = {
       updatedAt: new Date(),
     }
-    if (body.exerciseType === "open_response" || body.exerciseType === "multiple_choice") {
-      updateData.exerciseType = body.exerciseType
+
+    const nextType = isValidExerciseType(body.exerciseType) ? body.exerciseType : undefined
+    if (nextType) {
+      updateData.exerciseType = nextType
     }
+
     if (body.prompt !== undefined) updateData.prompt = body.prompt.trim()
-    if (body.exerciseType === "open_response") {
+
+    if (nextType && nextType !== "multiple_choice") {
       updateData.options = []
       updateData.correctAnswerIndex = 0
     } else if (Array.isArray(body.options)) {
       updateData.options = body.options.map(String)
     }
-    if (body.exerciseType !== "open_response" && typeof body.correctAnswerIndex === "number") {
+
+    if (nextType === "multiple_choice" && typeof body.correctAnswerIndex === "number") {
+      updateData.correctAnswerIndex = body.correctAnswerIndex
+    } else if (!nextType && typeof body.correctAnswerIndex === "number") {
       updateData.correctAnswerIndex = body.correctAnswerIndex
     }
+
+    if (body.payload !== undefined) {
+      const targetType: ExerciseType = nextType ?? "flashcard"
+      updateData.payload = normalizeExercisePayload(targetType, body.payload, {
+        prompt: body.prompt,
+        expectedAnswer: body.expectedAnswer,
+        word: body.word,
+        phonetic: body.phonetic,
+        spanishTranslation: body.spanishTranslation,
+        hint: body.hint,
+      })
+    }
+
     if (body.expectedAnswer !== undefined) {
       updateData.expectedAnswer = body.expectedAnswer.trim() || null
     }
@@ -186,9 +278,11 @@ export async function PUT(request: Request) {
     }
     if (body.hint !== undefined) updateData.hint = body.hint.trim() || null
     if (body.explanation !== undefined) updateData.explanation = body.explanation.trim()
-    if (body.word !== undefined) updateData.word = body.word.trim()
-    if (body.phonetic !== undefined) updateData.phonetic = body.phonetic.trim()
-    if (body.spanishTranslation !== undefined) updateData.spanishTranslation = body.spanishTranslation.trim()
+    if (body.word !== undefined) updateData.word = body.word.trim() || null
+    if (body.phonetic !== undefined) updateData.phonetic = body.phonetic.trim() || null
+    if (body.spanishTranslation !== undefined) {
+      updateData.spanishTranslation = body.spanishTranslation.trim() || null
+    }
     if (body.difficulty !== undefined) updateData.difficulty = body.difficulty
 
     const [updated] = await db

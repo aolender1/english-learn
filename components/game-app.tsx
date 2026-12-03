@@ -45,11 +45,18 @@ import {
 } from "@/lib/progress"
 import { TopicTheory } from "@/components/topic-theory"
 import { LiveVoicePractice } from "@/components/live-voice-practice"
+import { FlashcardDeck } from "@/components/flashcard-deck"
+import {
+  MatchPairsExercise,
+  PronunciationExercise,
+  WordScrambleExercise,
+} from "@/components/interactive-exercise-card"
+import type { LivePracticeMode } from "@/lib/live-missions"
 import { AudioWordBadge } from "@/components/audio-word-badge"
 import { DictionaryDialog } from "@/components/dictionary-dialog"
 import { ExerciseMediaCard } from "@/components/exercise-media-card"
 
-type View = "home" | "level" | "theory" | "quiz" | "results" | "live"
+type View = "home" | "level" | "theory" | "quiz" | "results" | "live" | "flashcards"
 type AnswerRecord = {
   question: Question
   selected: number
@@ -78,7 +85,16 @@ function shuffle<T>(items: T[]) {
 }
 
 function prepare(question: Question): Question {
-  if (question.exerciseType === "open_response" || question.options.length === 0) {
+  const type = question.exerciseType
+  if (type === "match_pairs" || type === "word_scramble" || type === "pronunciation" || type === "flashcard") {
+    return {
+      ...question,
+      exerciseType: type,
+      options: [],
+      answer: 0,
+    }
+  }
+  if (type === "open_response" || question.options.length === 0) {
     return {
       ...question,
       exerciseType: "open_response",
@@ -90,7 +106,7 @@ function prepare(question: Question): Question {
   const answer = options.findIndex((item) => item.correct)
   return {
     ...question,
-    exerciseType: question.exerciseType ?? "multiple_choice",
+    exerciseType: "multiple_choice",
     options: options.map((item) => item.text),
     answer,
     expectedAnswer: question.expectedAnswer || options[answer]?.text,
@@ -156,6 +172,13 @@ export function GameApp({
   const [aiExplanation, setAiExplanation] = useState<string | null>(null)
   const [loadingAiExplanation, setLoadingAiExplanation] = useState(false)
   const [questionStartedAt, setQuestionStartedAt] = useState<number>(() => Date.now())
+  const [interactiveResult, setInteractiveResult] = useState<{
+    isCorrect: boolean
+    selectedAnswer: string
+    correctAnswer: string
+  } | null>(null)
+  const [liveInitialMode, setLiveInitialMode] = useState<LivePracticeMode>("conversation")
+  const [liveTargetPhrases, setLiveTargetPhrases] = useState<string[] | undefined>(undefined)
 
   useEffect(() => {
     setProgress(loadProgress())
@@ -237,9 +260,14 @@ export function GameApp({
   }, [canUseAi, inputMode])
 
   const current = session[index]
-  const isNativeOpen = current ? current.exerciseType === "open_response" || current.options.length === 0 : false
-  const useWriteInput = isNativeOpen || (canUseAi && inputMode === "write")
-  const isAnswered = selected !== null || currentEvaluation !== null
+  const currentType = current?.exerciseType ?? (current && current.options.length === 0 ? "open_response" : "multiple_choice")
+  const isInteractiveCustom =
+    currentType === "match_pairs" ||
+    currentType === "word_scramble" ||
+    currentType === "pronunciation"
+  const isNativeOpen = current ? currentType === "open_response" : false
+  const useWriteInput = !isInteractiveCustom && (isNativeOpen || (canUseAi && inputMode === "write"))
+  const isAnswered = selected !== null || currentEvaluation !== null || interactiveResult !== null
   const expectedModelAnswer = current ? current.expectedAnswer || current.options[current.answer] || "" : ""
   const score = answers.filter((answer) => answer.correct).length
   const levelInfo = cefrLevels.find((item) => item.id === level) || cefrLevels[0]
@@ -302,10 +330,53 @@ export function GameApp({
     setEvaluating(false)
     setEvalError(null)
     setCurrentEvaluation(null)
+    setInteractiveResult(null)
     setShowHint(false)
     setAiExplanation(null)
     setLoadingAiExplanation(false)
     setQuestionStartedAt(Date.now())
+  }
+
+  function completeInteractiveExercise(result: {
+    isCorrect: boolean
+    selectedAnswer: string
+    correctAnswer: string
+  }) {
+    if (!current || isAnswered) return
+    const elapsedMs = Math.max(0, Date.now() - questionStartedAt)
+    setInteractiveResult(result)
+    const nextAnswers: AnswerRecord[] = [
+      ...answers,
+      {
+        question: current,
+        selected: -1,
+        correct: result.isCorrect,
+        typedAnswer: result.selectedAnswer,
+      },
+    ]
+    setAnswers(nextAnswers)
+    saveActiveSession({
+      level,
+      topicId: currentTopic?.slug ?? "general",
+      questions: session,
+      index,
+      selected: -1,
+      answers: nextAnswers,
+    })
+    if (roundId && current.id) {
+      void fetch("/api/practice/attempt", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          roundId,
+          exerciseId: current.id,
+          selectedAnswer: result.selectedAnswer,
+          correctAnswer: result.correctAnswer,
+          isCorrect: result.isCorrect,
+          responseTimeMs: elapsedMs,
+        }),
+      }).catch(() => {})
+    }
   }
 
   async function start(levelId: CefrLevel, chosenTopic?: TopicDef, updateUrl = true) {
@@ -664,6 +735,13 @@ export function GameApp({
             >
               <BookA size={17} />
             </button>
+            <a
+              href="/kids"
+              className="button-secondary min-h-9 px-3 py-1 text-xs font-semibold border-amber-400/70 bg-amber-50 text-amber-900 hover:bg-amber-100"
+              title="Versión infantil visual y lúdica para Starters, Movers y Flyers"
+            >
+              🌟 Zona Kids
+            </a>
             <button className="button-ghost" onClick={openProgress}>
               <BarChart3 size={17} aria-hidden="true" />
               Progress
@@ -720,6 +798,13 @@ export function GameApp({
               <Home aria-hidden="true" className="text-muted-foreground" />
               <span>Home</span>
             </button>
+            <a
+              href="/kids"
+              className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-300 transition-colors hover:bg-amber-100 rounded my-1"
+            >
+              <span aria-hidden="true">🌟</span>
+              <span>Wordshift Kids (Pre A1 – A2)</span>
+            </a>
             <button
               className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-secondary/80 rounded"
               onClick={() => {
@@ -951,9 +1036,23 @@ export function GameApp({
           isTeacher={user?.role === "teacher"}
           canUseAi={canUseAi}
           aiLockedReason={isPausedStudent ? "paused" : "guest"}
+          onStartFlashcards={() => {
+            setSessionError(null)
+            setView("flashcards")
+          }}
           onStartLivePractice={() => {
             if (canUseAi && currentTopic) {
               setSessionError(null)
+              setLiveInitialMode("conversation")
+              setLiveTargetPhrases(undefined)
+              setView("live")
+            }
+          }}
+          onStartPronunciationPractice={() => {
+            if (canUseAi && currentTopic) {
+              setSessionError(null)
+              setLiveInitialMode("pronunciation")
+              setLiveTargetPhrases(undefined)
               setView("live")
             }
           }}
@@ -982,12 +1081,23 @@ export function GameApp({
         />
       )}
 
+      {view === "flashcards" && currentTopic && (
+        <FlashcardDeck
+          level={level}
+          topicSlug={currentTopic.slug}
+          topicTitle={currentTopic.title}
+          onBack={() => setView("theory")}
+        />
+      )}
+
       {view === "live" && currentTopic && (
         canUseAi && user ? (
           <LiveVoicePractice
             level={level}
             topic={currentTopic}
             userName={user.name}
+            initialMode={liveInitialMode}
+            targetPhrases={liveTargetPhrases}
             onBack={() => setView("theory")}
             onStartWrittenPractice={() => void start(level, currentTopic)}
           />
@@ -1002,7 +1112,7 @@ export function GameApp({
             <p className="text-sm text-muted-foreground">
               {isPausedStudent
                 ? "Tu profesor pausó el acceso a las funciones con IA. Pedile que reactive tu cuenta desde el panel docente."
-                : "Iniciá sesión con tu cuenta de alumno invitado o profesor para usar Gemini 3.8 Live."}
+                : "Iniciá sesión con tu cuenta de alumno invitado o profesor para usar Gemini 4 Live."}
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
               {!user && (
@@ -1090,7 +1200,17 @@ export function GameApp({
           <section className="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:gap-12">
             <div className="flex flex-col gap-5 border-t border-border pt-6">
               <p className="eyebrow">
-                {isNativeOpen ? "Write your answer" : useWriteInput ? "Modo Escritura · IA" : "Complete the sentence"}
+                {currentType === "match_pairs"
+                  ? "Conectar conceptos"
+                  : currentType === "word_scramble"
+                  ? "Armar la oración"
+                  : currentType === "pronunciation"
+                  ? "Entrenador de pronunciación"
+                  : isNativeOpen
+                  ? "Write your answer"
+                  : useWriteInput
+                  ? "Modo Escritura · IA"
+                  : "Complete the sentence"}
               </p>
               <h1 className="text-pretty font-serif text-3xl leading-snug md:text-4xl">
                 {current.prompt}
@@ -1118,10 +1238,26 @@ export function GameApp({
             <div className="flex flex-col gap-3" role="group" aria-label="Answer area">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <p className="text-sm font-medium text-muted-foreground">
-                  {useWriteInput ? "Escribí tu respuesta en inglés:" : "Select the correct option:"}
+                  {currentType === "match_pairs"
+                    ? "Conectá cada elemento con su pareja:"
+                    : currentType === "word_scramble"
+                    ? "Tocá las fichas en orden para armar la oración:"
+                    : currentType === "pronunciation"
+                    ? "Escuchá y practicá tu pronunciación en voz alta:"
+                    : useWriteInput
+                    ? "Escribí tu respuesta en inglés:"
+                    : "Select the correct option:"}
                 </p>
 
-                {!isNativeOpen ? (
+                {isInteractiveCustom ? (
+                  <span className="tag text-[10px] font-mono">
+                    {currentType === "match_pairs"
+                      ? "Conectar pares · Interactivo"
+                      : currentType === "word_scramble"
+                      ? "Ordenar oración · Interactivo"
+                      : "Pronunciación · Voz"}
+                  </span>
+                ) : !isNativeOpen ? (
                   <div
                     className="inline-flex items-center rounded border border-border bg-secondary/70 p-0.5 text-xs"
                     role="tablist"
@@ -1175,7 +1311,59 @@ export function GameApp({
                 )}
               </div>
 
-              {!useWriteInput ? (
+              {isInteractiveCustom ? (
+                <>
+                  {currentType === "match_pairs" && (
+                    <MatchPairsExercise
+                      question={current}
+                      answered={interactiveResult !== null}
+                      onComplete={completeInteractiveExercise}
+                    />
+                  )}
+                  {currentType === "word_scramble" && (
+                    <WordScrambleExercise
+                      question={current}
+                      answered={interactiveResult !== null}
+                      onComplete={completeInteractiveExercise}
+                    />
+                  )}
+                  {currentType === "pronunciation" && (
+                    <PronunciationExercise
+                      question={current}
+                      answered={interactiveResult !== null}
+                      canUseAi={canUseAi}
+                      onOpenLivePronunciation={(phrase) => {
+                        setLiveInitialMode("pronunciation")
+                        setLiveTargetPhrases([phrase])
+                        setView("live")
+                      }}
+                      onComplete={completeInteractiveExercise}
+                    />
+                  )}
+
+                  {interactiveResult && (
+                    <div className="mt-4 flex flex-col gap-4 border-l-2 border-primary bg-secondary/80 p-5 rounded-r">
+                      <div>
+                        <p className={`font-semibold ${interactiveResult.isCorrect ? "text-primary" : "text-destructive"}`}>
+                          {interactiveResult.isCorrect ? "✓ ¡Excelente!" : "✗ Revisá la respuesta correcta"}
+                        </p>
+                        {!interactiveResult.isCorrect && (
+                          <p className="mt-1 text-xs text-foreground">
+                            <strong>Correcto:</strong> {interactiveResult.correctAnswer}
+                          </p>
+                        )}
+                        <p className="mt-1 text-sm leading-relaxed text-foreground whitespace-pre-line">
+                          {current.explanation}
+                        </p>
+                      </div>
+                      <button className="button-primary self-start mt-1" onClick={next}>
+                        {index === session.length - 1 ? "See results" : "Next question"}
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : !useWriteInput ? (
                 <>
                   {current.options.map((option, optionIndex) => {
                     const state =

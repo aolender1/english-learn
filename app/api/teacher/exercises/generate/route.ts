@@ -14,10 +14,22 @@ import {
 } from "@/lib/gemini"
 import { cumulativeVocabulary, parseVocabularyCsv, vocabularyFileNames, type VocabularyEntry } from "@/lib/vocabulary"
 import { difficultyForLevel } from "@/lib/practice-server"
-import { findCachedMediaMap, normalizeConceptKey } from "@/lib/media-service"
+import { findCachedMediaMap, mapMediaRow, normalizeConceptKey } from "@/lib/media-service"
 import { extractVisualConcept } from "@/lib/noto-emoji"
+import type { TopicTheoryData } from "@/lib/topics"
 
 export const maxDuration = 60
+
+const ALLOWED_GEN_MODES: readonly ExerciseGenMode[] = [
+  "multiple_choice",
+  "open_response",
+  "mixed",
+  "flashcard",
+  "match_pairs",
+  "word_scramble",
+  "pronunciation",
+  "interactive_mix",
+]
 
 let vocabCache: Partial<Record<CefrLevel, VocabularyEntry[]>> | null = null
 
@@ -59,6 +71,7 @@ export async function POST(request: Request) {
     mode?: string
     tier?: string
     runQa?: boolean
+    previewOnly?: boolean
   }
   try {
     body = await request.json()
@@ -66,8 +79,9 @@ export async function POST(request: Request) {
     return jsonError("Invalid JSON body.", 400)
   }
 
-  const mode: ExerciseGenMode =
-    body.mode === "open_response" || body.mode === "mixed" ? body.mode : "multiple_choice"
+  const mode: ExerciseGenMode = ALLOWED_GEN_MODES.includes(body.mode as ExerciseGenMode)
+    ? (body.mode as ExerciseGenMode)
+    : "multiple_choice"
   const tier: ExerciseGenTier =
     body.tier === "lightweight" || body.tier === "heavy"
       ? body.tier
@@ -75,25 +89,27 @@ export async function POST(request: Request) {
       ? "lightweight"
       : "heavy"
   const runQa = body.runQa !== false
+  const previewOnly = body.previewOnly === true
 
   const level = cefrLevels.find((item) => item.id === body.level)?.id
   if (!level) return jsonError("Unknown CEFR level.", 400)
 
-  let topic = findTopic(body.topicSlug ?? "", level)
-  if (!topic) {
-    const [dbTopic] = await db
-      .select()
-      .from(topicsTable)
-      .where(and(eq(topicsTable.slug, body.topicSlug ?? ""), eq(topicsTable.level, level)))
-      .limit(1)
-    if (dbTopic) {
-      topic = {
-        slug: dbTopic.slug,
-        level: dbTopic.level as CefrLevel,
-        title: dbTopic.title,
-        description: dbTopic.description ?? "",
-        focus: dbTopic.focus ?? "",
-      }
+  const catalogTopic = findTopic(body.topicSlug ?? "", level)
+  const [dbTopic] = await db
+    .select()
+    .from(topicsTable)
+    .where(and(eq(topicsTable.slug, body.topicSlug ?? ""), eq(topicsTable.level, level)))
+    .limit(1)
+
+  let topic = catalogTopic
+  if (dbTopic) {
+    topic = {
+      slug: dbTopic.slug,
+      level: dbTopic.level as CefrLevel,
+      title: dbTopic.title,
+      description: dbTopic.description ?? catalogTopic?.description ?? "",
+      focus: dbTopic.focus ?? catalogTopic?.focus ?? "",
+      theory: (dbTopic.theory as TopicTheoryData | null) ?? catalogTopic?.theory ?? null,
     }
   }
   if (!topic) return jsonError("Topic not found for this level.", 404)
@@ -101,6 +117,14 @@ export async function POST(request: Request) {
   const count = Math.min(20, Math.max(1, body.count || 5))
 
   try {
+    const [existingRows] = await Promise.all([
+      db
+        .select({ prompt: exercises.prompt })
+        .from(exercises)
+        .where(and(eq(exercises.topicSlug, topic.slug), eq(exercises.level, level))),
+    ])
+    const existingPrompts = existingRows.map((r) => r.prompt).filter(Boolean)
+
     const vocabList = cumulativeVocabulary(level, getLoadedVocab())
     const pickedWords = shuffle(vocabList).slice(0, 20)
     const levelCode = cefrLevels.find((item) => item.id === level)?.code ?? level
@@ -111,7 +135,7 @@ export async function POST(request: Request) {
       levelCode,
       topic,
       pickedWords.map((w) => ({ english: w.english, spanish: w.spanish })),
-      { mode, tier, runQa },
+      { mode, tier, runQa, existingPrompts },
     )
 
     if (result.items.length === 0) {
@@ -121,14 +145,16 @@ export async function POST(request: Request) {
     const extractedConcepts = result.items.map((item) => {
       const expected =
         item.expected_answer ??
-        (item.exercise_type === "open_response" ? "" : item.options[item.correct_answer_index] ?? "")
+        (item.exercise_type === "multiple_choice"
+          ? item.options[item.correct_answer_index] ?? ""
+          : "")
       const concept = extractVisualConcept(item.prompt, item.word, expected)
       return concept ? normalizeConceptKey(concept) : ""
     })
     const cachedMediaMap = await findCachedMediaMap(extractedConcepts)
 
     const newExercises = result.items.map((item, idx) => {
-      const isOpen = item.exercise_type === "open_response"
+      const isMc = item.exercise_type === "multiple_choice"
       const conceptKey = extractedConcepts[idx]
       const matchedAsset = conceptKey ? cachedMediaMap.get(conceptKey) : undefined
       return {
@@ -136,11 +162,13 @@ export async function POST(request: Request) {
         level,
         exerciseType: item.exercise_type,
         prompt: item.prompt,
-        options: isOpen ? [] : item.options,
-        correctAnswerIndex: isOpen ? 0 : item.correct_answer_index,
-        expectedAnswer: item.expected_answer ?? (isOpen ? "" : item.options[item.correct_answer_index] ?? ""),
+        options: isMc ? item.options : [],
+        correctAnswerIndex: isMc ? item.correct_answer_index : 0,
+        expectedAnswer:
+          item.expected_answer ?? (isMc ? item.options[item.correct_answer_index] ?? "" : ""),
         acceptableAnswers: item.acceptable_answers ?? null,
         hint: item.hint ?? null,
+        payload: item.payload ?? null,
         mediaAssetId: matchedAsset?.id ?? null,
         explanation: item.explanation,
         word: item.word,
@@ -150,6 +178,25 @@ export async function POST(request: Request) {
         createdBy: "ai",
       }
     })
+
+    if (previewOnly) {
+      const previewItems = newExercises.map((item, idx) => {
+        const conceptKey = extractedConcepts[idx]
+        const matchedAsset = conceptKey ? cachedMediaMap.get(conceptKey) : undefined
+        return {
+          ...item,
+          media: matchedAsset ? mapMediaRow(matchedAsset) : null,
+        }
+      })
+      return Response.json({
+        success: true,
+        preview: true,
+        count: previewItems.length,
+        items: previewItems,
+        modelUsed: result.modelUsed,
+        qa: result.qa,
+      })
+    }
 
     const inserted = await db.insert(exercises).values(newExercises).returning()
 

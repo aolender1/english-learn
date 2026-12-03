@@ -20,13 +20,17 @@ import {
 import type { SpeakingSessionEvaluation } from "@/lib/gemini-decisions"
 import { LiveAudioCapture, LiveAudioPlayer } from "@/lib/live-audio"
 import {
+  buildInterpreterMission,
+  buildPronunciationMission,
   buildSpeakingMission,
   createInitialChecklist,
   DEFAULT_LIVE_VOICE,
   LIVE_VOICES,
   type ChecklistItemState,
+  type LivePracticeMode,
   type TranscriptTurn,
 } from "@/lib/live-missions"
+import { playPronunciation } from "@/lib/dictionary"
 import type { CefrLevel } from "@/lib/question-bank"
 import type { TopicDef } from "@/lib/topics"
 
@@ -34,6 +38,9 @@ type LiveVoicePracticeProps = {
   level: CefrLevel
   topic: TopicDef
   userName?: string | null
+  initialMode?: LivePracticeMode
+  targetPhrases?: string[]
+  kidsFriendly?: boolean
   onBack: () => void
   onStartWrittenPractice?: () => void
 }
@@ -61,13 +68,29 @@ export function LiveVoicePractice({
   level,
   topic,
   userName,
+  initialMode = "conversation",
+  targetPhrases,
+  kidsFriendly = false,
   onBack,
   onStartWrittenPractice,
 }: LiveVoicePracticeProps) {
-  const missionPreview = useMemo(
-    () => buildSpeakingMission({ level, topic, studentName: userName }),
-    [level, topic, userName],
-  )
+  const [liveMode, setLiveMode] = useState<LivePracticeMode>(initialMode)
+
+  const missionPreview = useMemo(() => {
+    if (liveMode === "pronunciation") {
+      return buildPronunciationMission({
+        level,
+        topic,
+        studentName: userName,
+        targetPhrases,
+        kidsFriendly,
+      })
+    }
+    if (liveMode === "interpreter") {
+      return buildInterpreterMission({ level, topic, studentName: userName })
+    }
+    return buildSpeakingMission({ level, topic, studentName: userName, kidsFriendly })
+  }, [level, topic, userName, liveMode, targetPhrases, kidsFriendly])
 
   const [phase, setPhase] = useState<Phase>("ready")
   const [voiceName, setVoiceName] = useState<string>(DEFAULT_LIVE_VOICE)
@@ -79,6 +102,9 @@ export function LiveVoicePractice({
   const [elapsedSec, setElapsedSec] = useState(0)
 
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const [activeModel, setActiveModel] = useState<string>(
+    initialMode === "interpreter" ? "gemini-4-live-translate" : "gemini-4-live",
+  )
   const [checklist, setChecklist] = useState<ChecklistItemState[]>(() =>
     createInitialChecklist(missionPreview),
   )
@@ -249,6 +275,9 @@ export function LiveVoicePractice({
           level,
           topicSlug: topic.slug,
           voiceName,
+          mode: liveMode,
+          kidsFriendly,
+          targetPhrases,
         }),
       })
       const tokenData = (await tokenRes.json().catch(() => ({}))) as {
@@ -256,6 +285,7 @@ export function LiveVoicePractice({
         sessionId?: string
         token?: string
         model?: string
+        mode?: LivePracticeMode
         wsBaseUrl?: string
       }
 
@@ -265,6 +295,8 @@ export function LiveVoicePractice({
 
       sessionIdRef.current = tokenData.sessionId
       setSessionId(tokenData.sessionId)
+      if (tokenData.model) setActiveModel(tokenData.model)
+      const sessionMode = tokenData.mode ?? liveMode
 
       // Capture microphone before connecting stream
       const capture = new LiveAudioCapture()
@@ -278,7 +310,7 @@ export function LiveVoicePractice({
         ws.send(
           JSON.stringify({
             setup: {
-              model: `models/${tokenData.model || "gemini-3.8-live"}`,
+              model: `models/${tokenData.model || (sessionMode === "interpreter" ? "gemini-4-live-translate" : "gemini-4-live")}`,
             },
           }),
         )
@@ -329,24 +361,26 @@ export function LiveVoicePractice({
             setElapsedSec(elapsedRef.current)
           }, 1000)
 
-          // Prompt the AI tutor to open the conversation warmly
-          ws.send(
-            JSON.stringify({
-              clientContent: {
-                turns: [
-                  {
-                    role: "user",
-                    parts: [
-                      {
-                        text: `Start the spoken practice mission now for "${topic.title}". Greet me briefly in English and ask an easy opening question.`,
-                      },
-                    ],
-                  },
-                ],
-                turnComplete: true,
-              },
-            }),
-          )
+          // Live Translate only accepts streaming audio (sending text clientContent is unsupported)
+          if (sessionMode !== "interpreter") {
+            const openerText =
+              sessionMode === "pronunciation"
+                ? `Start the pronunciation coaching session for "${topic.title}". Greet me briefly and model the very first word or short sentence for me to repeat.`
+                : `Start the spoken practice mission now for "${topic.title}". Greet me briefly in English and ask an easy opening question.`
+            ws.send(
+              JSON.stringify({
+                clientContent: {
+                  turns: [
+                    {
+                      role: "user",
+                      parts: [{ text: openerText }],
+                    },
+                  ],
+                  turnComplete: true,
+                },
+              }),
+            )
+          }
           return
         }
 
@@ -530,7 +564,14 @@ export function LiveVoicePractice({
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="tag">{missionPreview.levelDisplay}</span>
-          <span className="tag text-primary border-primary/40">Gemini 3.8 Live · Decision 1</span>
+          <span className="tag text-primary border-primary/40">
+            {activeModel === "gemini-3.8-live"
+              ? "Gemini 3.8 Live"
+              : activeModel === "gemini-4-live-translate" || liveMode === "interpreter"
+              ? "Gemini 4 Live Translate"
+              : "Gemini 4 Live"}{" "}
+            · Decision 1
+          </span>
         </div>
       </div>
 
@@ -571,14 +612,108 @@ export function LiveVoicePractice({
         <div className="grid gap-6 md:grid-cols-[1fr_20rem]">
           <div className="flex flex-col gap-6 rounded-lg border border-border bg-card p-6 shadow-xs">
             <div className="flex flex-col gap-2">
+              <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                Elegí el modo de práctica por voz
+              </span>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    {
+                      id: "conversation" as const,
+                      title: "Tutor Conversacional",
+                      sub: "Gemini 4 Live · Diálogo",
+                    },
+                    {
+                      id: "pronunciation" as const,
+                      title: "Pronunciación",
+                      sub: "Gemini 4 Live · Coach fonético",
+                    },
+                    {
+                      id: "interpreter" as const,
+                      title: "Intérprete ES → EN",
+                      sub: "Gemini 4 Live Translate",
+                    },
+                  ] as const
+                ).map((modeOpt) => (
+                  <button
+                    key={modeOpt.id}
+                    type="button"
+                    onClick={() => {
+                      setLiveMode(modeOpt.id)
+                      setActiveModel(
+                        modeOpt.id === "interpreter" ? "gemini-4-live-translate" : "gemini-4-live",
+                      )
+                    }}
+                    className={`rounded-lg border p-3 text-left transition-all ${
+                      liveMode === modeOpt.id
+                        ? "border-primary bg-primary/10 shadow-xs"
+                        : "border-border bg-secondary/30 hover:border-primary/40"
+                    }`}
+                  >
+                    <p
+                      className={`text-xs font-semibold ${
+                        liveMode === modeOpt.id ? "text-primary" : "text-foreground"
+                      }`}
+                    >
+                      {modeOpt.title}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{modeOpt.sub}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Sparkles size={17} className="text-primary" /> Tu misión guiada (~3 minutos)
+                <Sparkles size={17} className="text-primary" />{" "}
+                {liveMode === "pronunciation"
+                  ? "Entrenamiento de pronunciación real"
+                  : liveMode === "interpreter"
+                  ? "Shadowing en vivo (Español → Inglés)"
+                  : "Tu misión guiada (~3 minutos)"}
               </h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Vas a conversar por voz en tiempo real con tu tutor bilingüe de inglés. Mientras hablás,{" "}
-                <strong>Gemini Decision 1</strong> verifica silenciosamente tus objetivos sin gastar tokens extra.
+                {liveMode === "interpreter" ? (
+                  <>
+                    Hablá ideas en español y <strong>Gemini 4 Live Translate</strong> las traduce al instante en
+                    inglés con audio natural para que practiques repetir la cadencia.
+                  </>
+                ) : liveMode === "pronunciation" ? (
+                  <>
+                    <strong>Gemini 4 Live</strong> escucha tu voz directamente para corregir vocales, finales{" "}
+                    <code>-ed / -s</code> y entonación frase por frase.
+                  </>
+                ) : (
+                  <>
+                    Vas a conversar por voz en tiempo real con tu tutor bilingüe de inglés. Mientras hablás,{" "}
+                    <strong>Gemini Decision 1</strong> verifica silenciosamente tus objetivos sin gastar tokens extra.
+                  </>
+                )}
               </p>
             </div>
+
+            {liveMode === "pronunciation" &&
+              missionPreview.targetPhrases &&
+              missionPreview.targetPhrases.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                    Frases objetivo del tema (escuchalas antes si querés):
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {missionPreview.targetPhrases.map((phrase) => (
+                      <button
+                        key={phrase}
+                        type="button"
+                        onClick={() => void playPronunciation(phrase)}
+                        className="inline-flex items-center gap-1.5 rounded border border-border bg-secondary/40 px-2.5 py-1.5 text-xs font-medium hover:border-primary"
+                      >
+                        <Volume2 size={12} className="text-primary" />
+                        <span>{phrase}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             <div className="flex flex-col gap-2.5">
               <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
@@ -598,26 +733,28 @@ export function LiveVoicePractice({
               ))}
             </div>
 
-            <div className="flex flex-col gap-2">
-              <label
-                htmlFor="live-voice-select"
-                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-              >
-                Voz del tutor IA
-              </label>
-              <select
-                id="live-voice-select"
-                value={voiceName}
-                onChange={(e) => setVoiceName(e.target.value)}
-                className="input-field max-w-xs"
-              >
-                {LIVE_VOICES.map((voice) => (
-                  <option key={voice.id} value={voice.id}>
-                    {voice.label} — {voice.style}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {liveMode !== "interpreter" && (
+              <div className="flex flex-col gap-2">
+                <label
+                  htmlFor="live-voice-select"
+                  className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                >
+                  Voz del tutor IA
+                </label>
+                <select
+                  id="live-voice-select"
+                  value={voiceName}
+                  onChange={(e) => setVoiceName(e.target.value)}
+                  className="input-field max-w-xs"
+                >
+                  {LIVE_VOICES.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voice.label} — {voice.style}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border">
               <button type="button" onClick={() => void startSession()} className="button-primary px-6 py-3">
@@ -713,7 +850,7 @@ export function LiveVoicePractice({
                 <div>
                   <p className="text-sm font-semibold text-foreground">
                     {phase === "connecting"
-                      ? "Conectando con Gemini 3.8 Live…"
+                      ? "Conectando con Gemini 4 Live…"
                       : aiSpeaking
                       ? "Tutor hablando en inglés…"
                       : muted
@@ -781,25 +918,31 @@ export function LiveVoicePractice({
               )}
             </div>
 
-            {/* Optional quick text input when mic is muted or noisy */}
-            <form onSubmit={handleSendTypedFallback} className="flex gap-2">
-              <input
-                type="text"
-                value={textMessage}
-                onChange={(e) => setTextMessage(e.target.value)}
-                disabled={phase !== "live"}
-                placeholder="También podés escribirle acá al tutor si tenés ruido ambiente…"
-                className="input-field text-xs flex-1"
-              />
-              <button
-                type="submit"
-                disabled={phase !== "live" || !textMessage.trim()}
-                className="button-secondary px-3"
-                aria-label="Enviar texto al tutor"
-              >
-                <Send size={15} />
-              </button>
-            </form>
+            {/* Optional quick text input when mic is muted or noisy (hidden in audio-only interpreter mode) */}
+            {liveMode !== "interpreter" ? (
+              <form onSubmit={handleSendTypedFallback} className="flex gap-2">
+                <input
+                  type="text"
+                  value={textMessage}
+                  onChange={(e) => setTextMessage(e.target.value)}
+                  disabled={phase !== "live"}
+                  placeholder="También podés escribirle acá al tutor si tenés ruido ambiente…"
+                  className="input-field text-xs flex-1"
+                />
+                <button
+                  type="submit"
+                  disabled={phase !== "live" || !textMessage.trim()}
+                  className="button-secondary px-3"
+                  aria-label="Enviar texto al tutor"
+                >
+                  <Send size={15} />
+                </button>
+              </form>
+            ) : (
+              <p className="text-xs text-muted-foreground bg-secondary/40 border border-border rounded px-3 py-2">
+                Hablá en español por el micrófono: el intérprete traduce de forma continua al inglés para que repitas en voz alta.
+              </p>
+            )}
 
             {/* Primary Call Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
@@ -814,14 +957,16 @@ export function LiveVoicePractice({
                   {muted ? "Activar micrófono" : "Silenciar"}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleAskSpanishHint}
-                  disabled={phase !== "live"}
-                  className="button-secondary"
-                >
-                  <HelpCircle size={16} className="text-primary" /> Pedir pista en español
-                </button>
+                {liveMode !== "interpreter" && (
+                  <button
+                    type="button"
+                    onClick={handleAskSpanishHint}
+                    disabled={phase !== "live"}
+                    className="button-secondary"
+                  >
+                    <HelpCircle size={16} className="text-primary" /> Pedir pista en español
+                  </button>
+                )}
               </div>
 
               <button

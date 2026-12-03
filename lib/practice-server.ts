@@ -2,12 +2,17 @@ import fs from "node:fs"
 import path from "node:path"
 import { and, eq } from "drizzle-orm"
 
-import type { CefrLevel, Difficulty, ExerciseType, Question } from "./question-bank"
-import type { TopicDef } from "./topics"
 import { db } from "@/lib/db"
 import { exercises, mediaAssets } from "@/lib/db/schema"
+import {
+  isValidExerciseType,
+  normalizeExercisePayload,
+  type ExerciseType,
+} from "@/lib/exercise-payloads"
 import { mapMediaRow, type MediaAssetRow } from "@/lib/media-service"
 import { findNotoMatchForExercise } from "@/lib/noto-emoji"
+import type { CefrLevel, Difficulty, Question } from "./question-bank"
+import type { TopicDef } from "./topics"
 
 export const SESSION_SIZE = 10
 export type PracticeMode = "mixed" | "open_response" | "multiple_choice"
@@ -39,14 +44,27 @@ export function difficultyForLevel(level: CefrLevel): Difficulty {
 
 type ExerciseRow = typeof exercises.$inferSelect
 
+function resolveRowExerciseType(row: Pick<ExerciseRow, "exerciseType" | "options">): ExerciseType {
+  if (isValidExerciseType(row.exerciseType)) {
+    if (
+      row.exerciseType === "multiple_choice" &&
+      (!Array.isArray(row.options) || row.options.length === 0)
+    ) {
+      return "open_response"
+    }
+    return row.exerciseType
+  }
+  return Array.isArray(row.options) && row.options.length > 0 ? "multiple_choice" : "open_response"
+}
+
 function mapRowToQuestion(
   row: ExerciseRow,
   fallbackLevel: CefrLevel,
   mediaAsset?: MediaAssetRow | null,
 ): Question {
   const options = Array.isArray(row.options) ? (row.options as string[]).map(String) : []
-  const exerciseType: ExerciseType =
-    row.exerciseType === "open_response" || options.length === 0 ? "open_response" : "multiple_choice"
+  const exerciseType = resolveRowExerciseType(row)
+
   let answerIndex = typeof row.correctAnswerIndex === "number" ? row.correctAnswerIndex : 0
   if (options.length > 0 && (answerIndex < 0 || answerIndex >= options.length)) answerIndex = 0
   if (options.length === 0) answerIndex = 0
@@ -56,6 +74,15 @@ function mapRowToQuestion(
     : undefined
 
   const expectedAnswer = row.expectedAnswer?.trim() || options[answerIndex] || undefined
+  const payload = normalizeExercisePayload(exerciseType, row.payload, {
+    prompt: row.prompt,
+    expectedAnswer,
+    word: row.word,
+    phonetic: row.phonetic,
+    spanishTranslation: row.spanishTranslation,
+    hint: row.hint,
+  })
+
   const media = mediaAsset
     ? mapMediaRow(mediaAsset)
     : findNotoMatchForExercise(row.prompt, row.word, expectedAnswer)
@@ -70,6 +97,9 @@ function mapRowToQuestion(
     expectedAnswer,
     acceptableAnswers,
     hint: row.hint?.trim() || undefined,
+    payload,
+    phonetic: row.phonetic?.trim() || undefined,
+    spanishTranslation: row.spanishTranslation?.trim() || undefined,
     media,
     explanation: row.explanation,
     word: row.word ?? undefined,
@@ -78,41 +108,69 @@ function mapRowToQuestion(
 
 function selectSessionRows<T>(
   rows: T[],
-  getEx: (item: T) => Pick<ExerciseRow, "exerciseType" | "options">,
+  getEx: (item: T) => Pick<ExerciseRow, "exerciseType" | "options" | "mediaAssetId">,
   mode: PracticeMode,
+  options?: { sessionSize?: number; kidsMode?: boolean },
 ): T[] {
-  const openRows = rows.filter((item) => {
-    const r = getEx(item)
-    return r.exerciseType === "open_response" || !Array.isArray(r.options) || r.options.length === 0
-  })
-  const mcRows = rows.filter((item) => {
-    const r = getEx(item)
-    return r.exerciseType !== "open_response" && Array.isArray(r.options) && r.options.length > 0
+  const targetSize = Math.min(15, Math.max(3, options?.sessionSize ?? SESSION_SIZE))
+  const kidsMode = options?.kidsMode === true
+
+  // Flashcards are studied in the dedicated SRS Flashcards deck, never mixed into scored quiz rounds
+  const quizEligible = rows.filter((item) => resolveRowExerciseType(getEx(item)) !== "flashcard")
+  const pool = quizEligible.length > 0 ? quizEligible : rows
+
+  const openRows = pool.filter((item) => resolveRowExerciseType(getEx(item)) === "open_response")
+  const mcRows = pool.filter((item) => resolveRowExerciseType(getEx(item)) === "multiple_choice")
+  const interactiveRows = pool.filter((item) => {
+    const t = resolveRowExerciseType(getEx(item))
+    return t === "match_pairs" || t === "word_scramble" || t === "pronunciation"
   })
 
   if (mode === "open_response") {
-    if (openRows.length > 0) return shuffle(openRows).slice(0, SESSION_SIZE)
-    return shuffle(rows).slice(0, SESSION_SIZE)
+    if (openRows.length > 0) return shuffle(openRows).slice(0, targetSize)
+    return shuffle(pool).slice(0, targetSize)
   }
 
   if (mode === "multiple_choice") {
-    if (mcRows.length > 0) return shuffle(mcRows).slice(0, SESSION_SIZE)
-    return shuffle(rows).slice(0, SESSION_SIZE)
+    // Guests & paused users: zero-AI formats (multiple_choice + match_pairs + word_scramble)
+    const zeroAiRows = pool.filter((item) => {
+      const t = resolveRowExerciseType(getEx(item))
+      return t === "multiple_choice" || t === "match_pairs" || t === "word_scramble"
+    })
+    if (kidsMode && zeroAiRows.length > 0) {
+      const prioritized = [
+        ...shuffle(zeroAiRows.filter((item) => resolveRowExerciseType(getEx(item)) !== "multiple_choice")),
+        ...shuffle(mcRows.filter((item) => Boolean(getEx(item).mediaAssetId))),
+        ...shuffle(mcRows.filter((item) => !getEx(item).mediaAssetId)),
+      ]
+      return prioritized.slice(0, targetSize)
+    }
+    if (zeroAiRows.length > 0) return shuffle(zeroAiRows).slice(0, targetSize)
+    if (mcRows.length > 0) return shuffle(mcRows).slice(0, targetSize)
+    return shuffle(pool).slice(0, targetSize)
   }
 
-  // "mixed": guarantee a balanced mix when both open and MC exercises exist
-  if (openRows.length > 0 && mcRows.length > 0) {
-    const pickedOpen = shuffle(openRows).slice(0, Math.min(openRows.length, Math.floor(SESSION_SIZE / 2)))
-    const remaining = SESSION_SIZE - pickedOpen.length
-    const pickedMc = shuffle(mcRows).slice(0, remaining)
-    const extraOpen =
-      pickedOpen.length + pickedMc.length < SESSION_SIZE
-        ? shuffle(openRows.slice(pickedOpen.length)).slice(0, SESSION_SIZE - pickedOpen.length - pickedMc.length)
-        : []
-    return shuffle([...pickedOpen, ...pickedMc, ...extraOpen])
+  // "mixed" mode: kidsMode prioritizes visual & interactive formats before open_response
+  if (kidsMode) {
+    const pickedInteractive = shuffle(interactiveRows).slice(0, Math.min(interactiveRows.length, 3))
+    const mcWithMedia = shuffle(mcRows.filter((item) => Boolean(getEx(item).mediaAssetId)))
+    const mcPlain = shuffle(mcRows.filter((item) => !getEx(item).mediaAssetId))
+    const picked = [...pickedInteractive, ...mcWithMedia, ...mcPlain, ...shuffle(openRows)]
+    return shuffle(picked.slice(0, targetSize))
   }
 
-  return shuffle(rows).slice(0, SESSION_SIZE)
+  // Standard mixed: blend interactive, open_response, and multiple_choice
+  const pickedInteractive = shuffle(interactiveRows).slice(
+    0,
+    Math.min(interactiveRows.length, Math.max(2, Math.floor(targetSize * 0.3))),
+  )
+  const pickedOpen = shuffle(openRows).slice(
+    0,
+    Math.min(openRows.length, Math.max(2, Math.floor(targetSize * 0.3))),
+  )
+  const used = new Set([...pickedInteractive, ...pickedOpen])
+  const remainingPool = shuffle(pool.filter((item) => !used.has(item)))
+  return shuffle([...pickedInteractive, ...pickedOpen, ...remainingPool].slice(0, targetSize))
 }
 
 let seedBackupCache: ExerciseRow[] | null = null
@@ -133,13 +191,14 @@ function loadBackupSeed(): ExerciseRow[] {
 }
 
 /**
- * Returns a 10-question session for the given level+topic from the exercise bank.
+ * Returns a practice session for the given level+topic from the exercise bank.
  * Only exercises present in the database / bank are served to students.
  */
 export async function getOrCreateSessionQuestions(
   level: CefrLevel,
   topic: TopicDef,
   practiceMode: PracticeMode = "mixed",
+  options?: { sessionSize?: number; kidsMode?: boolean },
 ): Promise<Question[]> {
   try {
     const rows = await db
@@ -152,7 +211,7 @@ export async function getOrCreateSessionQuestions(
       .where(and(eq(exercises.topicSlug, topic.slug), eq(exercises.level, level)))
 
     if (rows.length > 0) {
-      const picked = selectSessionRows(rows, (item) => item.exercise, practiceMode)
+      const picked = selectSessionRows(rows, (item) => item.exercise, practiceMode, options)
       return picked.map((row) => mapRowToQuestion(row.exercise, level, row.mediaAsset))
     }
   } catch (error) {
@@ -163,10 +222,9 @@ export async function getOrCreateSessionQuestions(
   const backup = loadBackupSeed()
   const matching = backup.filter((item) => item.topicSlug === topic.slug && item.level === level)
   if (matching.length > 0) {
-    const picked = selectSessionRows(matching, (item) => item, practiceMode)
+    const picked = selectSessionRows(matching, (item) => item, practiceMode, options)
     return picked.map((row) => mapRowToQuestion(row, level))
   }
 
   return []
 }
-

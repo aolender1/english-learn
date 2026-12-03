@@ -111,7 +111,9 @@ export const topic = {
   description: "Transform direct speech, questions and requests with accurate tense and perspective changes.",
 }
 
-export type ExerciseType = "multiple_choice" | "open_response"
+import type { ExercisePayload, ExerciseType } from "./exercise-payloads"
+
+export type { ExercisePayload, ExerciseType } from "./exercise-payloads"
 
 export type QuestionMedia = {
   id?: string
@@ -135,6 +137,9 @@ export type Question = {
   expectedAnswer?: string
   acceptableAnswers?: string[]
   hint?: string
+  payload?: ExercisePayload | null
+  phonetic?: string
+  spanishTranslation?: string
   media?: QuestionMedia | null
   explanation: string
   /** Optional metadata for backend-generated vocabulary exercises. */

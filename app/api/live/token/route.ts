@@ -2,11 +2,14 @@ import { jsonError, requireAuthorizedAiUser } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { speakingSessions } from "@/lib/db/schema"
 import {
+  buildInterpreterMission,
+  buildPronunciationMission,
   buildSpeakingMission,
   createInitialChecklist,
   DEFAULT_LIVE_VOICE,
   isValidLiveVoice,
   toPublicMission,
+  type LivePracticeMode,
 } from "@/lib/live-missions"
 import { createLiveEphemeralToken, resolveTopicForLive } from "@/lib/live-server"
 
@@ -19,6 +22,9 @@ export async function POST(request: Request) {
     level?: string
     topicSlug?: string
     voiceName?: string
+    mode?: string
+    kidsFriendly?: boolean
+    targetPhrases?: string[]
   }
   try {
     body = await request.json()
@@ -37,18 +43,42 @@ export async function POST(request: Request) {
     return jsonError("Unknown CEFR level or topic.", 404)
   }
 
+  const mode: LivePracticeMode =
+    body.mode === "pronunciation" || body.mode === "interpreter" ? body.mode : "conversation"
+  const kidsFriendly = body.kidsFriendly === true
+  const targetPhrases = Array.isArray(body.targetPhrases)
+    ? body.targetPhrases.map((p) => String(p ?? "").trim()).filter(Boolean)
+    : undefined
+
   const requestedVoice = typeof body.voiceName === "string" ? body.voiceName.trim() : ""
   const voiceName = requestedVoice && isValidLiveVoice(requestedVoice) ? requestedVoice : DEFAULT_LIVE_VOICE
 
-  const mission = buildSpeakingMission({
-    level: resolved.level,
-    topic: resolved.topic,
-    studentName: user.name,
-  })
+  const mission =
+    mode === "pronunciation"
+      ? buildPronunciationMission({
+          level: resolved.level,
+          topic: resolved.topic,
+          studentName: user.name,
+          targetPhrases,
+          kidsFriendly,
+        })
+      : mode === "interpreter"
+      ? buildInterpreterMission({
+          level: resolved.level,
+          topic: resolved.topic,
+          studentName: user.name,
+        })
+      : buildSpeakingMission({
+          level: resolved.level,
+          topic: resolved.topic,
+          studentName: user.name,
+          kidsFriendly,
+        })
+
   const initialChecklist = createInitialChecklist(mission)
 
   try {
-    const ephemeral = await createLiveEphemeralToken({ mission, voiceName })
+    const ephemeral = await createLiveEphemeralToken({ mission, voiceName, mode })
 
     const [createdSession] = await db
       .insert(speakingSessions)
@@ -68,6 +98,7 @@ export async function POST(request: Request) {
       sessionId: createdSession.id,
       token: ephemeral.token,
       model: ephemeral.model,
+      mode,
       wsBaseUrl: ephemeral.wsBaseUrl,
       voiceName: ephemeral.voiceName,
       expiresAt: ephemeral.expiresAt,

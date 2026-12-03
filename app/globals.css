@@ -6,6 +6,8 @@
   --font-sans: var(--font-dm-sans);
   --font-serif: var(--font-lora);
   --font-mono: var(--font-dm-mono);
+  --font-kids: var(--font-fredoka);
+  --font-kids-body: var(--font-nunito);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -78,6 +80,35 @@
   .modal-panel { @apply flex h-full w-full max-w-lg flex-col gap-7 overflow-y-auto bg-card p-6 text-card-foreground shadow-2xl md:p-9; animation: slide-in 180ms ease-out; }
   .input-field { @apply w-full min-h-11 border border-border bg-card px-3 py-2 text-sm shadow-sm transition-colors placeholder:text-muted-foreground/50 focus-visible:outline-2 focus-visible:outline-offset-2; }
   .link { @apply font-medium text-primary underline-offset-4 hover:underline; }
+
+  /* Dedicated /kids Adventure Theme */
+  .kids-theme {
+    font-family: var(--font-nunito), var(--font-dm-sans), sans-serif;
+    background: linear-gradient(180deg, #e0f4ff 0%, #fef9e7 48%, #f2fbf3 100%);
+    min-height: 100vh;
+    color: #1e293b;
+  }
+  .font-kids {
+    font-family: var(--font-fredoka), var(--font-nunito), sans-serif;
+  }
+  .kids-btn-primary {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3 font-bold text-white shadow-[0_4px_0_#047857] transition-all hover:bg-emerald-400 active:translate-y-0.5 active:shadow-[0_2px_0_#047857] disabled:opacity-50;
+  }
+  .kids-btn-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border-2 border-sky-300 bg-white px-5 py-2.5 font-bold text-slate-800 shadow-[0_3px_0_#bae6fd] transition-all hover:bg-sky-50 active:translate-y-0.5;
+  }
+  .kids-card {
+    @apply rounded-3xl border-4 border-sky-200 bg-white p-6 shadow-md transition-all;
+  }
+}
+
+@keyframes kids-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.kids-bob {
+  animation: kids-bob 2.6s ease-in-out infinite;
 }
 
 @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }

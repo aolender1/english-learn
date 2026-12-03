@@ -1,4 +1,11 @@
 import aiModelsConfig from "@/config/ai-models.json"
+import type {
+  ExerciseType,
+  FlashcardPayload,
+  MatchPairsPayload,
+  PronunciationPayload,
+  WordScramblePayload,
+} from "./exercise-payloads"
 import type { ChecklistItemState, SpeakingMission, TranscriptTurn } from "./live-missions"
 import type { CefrLevel } from "./question-bank"
 
@@ -392,29 +399,55 @@ export async function evaluateOpenAnswer(params: {
 }
 
 export type AuditableExercise = {
-  exercise_type?: "multiple_choice" | "open_response"
+  exercise_type?: ExerciseType
   prompt: string
   options?: string[]
   correct_answer_index?: number
   expected_answer?: string
   acceptable_answers?: string[]
+  payload?: unknown
   explanation: string
+}
+
+function formatAuditableAnswerPreview(item: AuditableExercise, type: ExerciseType): string {
+  if (type === "match_pairs") {
+    const payload = item.payload as MatchPairsPayload | undefined
+    const pairsText = Array.isArray(payload?.pairs)
+      ? payload.pairs.map((p, idx) => `${idx + 1}. "${p.left}" <-> "${p.right}"`).join(" | ")
+      : ""
+    return `Pairs: ${pairsText}`
+  }
+  if (type === "word_scramble") {
+    const payload = item.payload as WordScramblePayload | undefined
+    return `Target Sentence: ${payload?.targetSentence ?? item.expected_answer ?? ""}\nTokens: ${(payload?.tokens ?? []).join(" / ")}\nClue: ${payload?.spanishClue ?? ""}`
+  }
+  if (type === "flashcard") {
+    const payload = item.payload as FlashcardPayload | undefined
+    return `Front: ${payload?.front ?? ""}\nBack: ${payload?.back ?? ""}\nExample: ${payload?.exampleEn ?? ""}`
+  }
+  if (type === "pronunciation") {
+    const payload = item.payload as PronunciationPayload | undefined
+    return `Target Phrase: ${payload?.targetPhrase ?? item.expected_answer ?? ""}\nPhonetic: ${payload?.phonetic ?? ""}\nFocus Sound: ${payload?.focusSound ?? ""}`
+  }
+  if (type === "open_response") {
+    return `Expected Answer: ${item.expected_answer ?? ""}\nAcceptable Alternatives: ${(item.acceptable_answers ?? []).join(" | ")}`
+  }
+  return `Options: ${(item.options ?? []).map((o, i) => `[${i}] ${o}`).join(" | ")}\nMarked Correct Index: ${item.correct_answer_index ?? 0}`
 }
 
 async function auditSingleExercise(
   item: AuditableExercise,
   context: { levelCode: string; topicTitle: string; topicFocus: string },
 ): Promise<ExerciseQaResult> {
-  const isOpen = item.exercise_type === "open_response" || !item.options?.length
-  const answerPreview = isOpen
-    ? `Expected Answer: ${item.expected_answer ?? ""}\nAcceptable Alternatives: ${(item.acceptable_answers ?? []).join(" | ")}`
-    : `Options: ${(item.options ?? []).map((o, i) => `[${i}] ${o}`).join(" | ")}\nMarked Correct Index: ${item.correct_answer_index ?? 0}`
+  const type: ExerciseType =
+    item.exercise_type ?? (item.options && item.options.length > 0 ? "multiple_choice" : "open_response")
+  const answerPreview = formatAuditableAnswerPreview(item, type)
 
   const input = [
     `CEFR LEVEL: ${context.levelCode}`,
     `TOPIC: ${context.topicTitle}`,
     `FOCUS: ${context.topicFocus}`,
-    `TYPE: ${isOpen ? "open_response" : "multiple_choice"}`,
+    `TYPE: ${type}`,
     `PROMPT: ${item.prompt}`,
     answerPreview,
     `EXPLANATION: ${item.explanation}`,

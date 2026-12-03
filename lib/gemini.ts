@@ -1,7 +1,14 @@
 import aiModelsConfig from "@/config/ai-models.json"
+import {
+  shuffleScrambleTokens,
+  splitSentenceToScrambleTokens,
+  type ExercisePayload,
+  type ExerciseType,
+  type MatchPairItem,
+} from "./exercise-payloads"
 import { auditGeneratedExercises } from "./gemini-decisions"
 import type { CefrLevel } from "./question-bank"
-import type { TopicDef } from "./topics"
+import { getDefaultTopicTheoryData, type TopicDef } from "./topics"
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -21,18 +28,27 @@ export const HEAVY_FALLBACK_MODELS =
 
 export const PROMPT_VERSION = "v4"
 
-export type ExerciseGenMode = "multiple_choice" | "open_response" | "mixed"
+export type ExerciseGenMode =
+  | "multiple_choice"
+  | "open_response"
+  | "mixed"
+  | "flashcard"
+  | "match_pairs"
+  | "word_scramble"
+  | "pronunciation"
+  | "interactive_mix"
 export type ExerciseGenTier = "lightweight" | "heavy"
 export type ThinkingLevel = "LOW" | "MEDIUM" | "HIGH" | "XHIGH"
 
 export type GeneratedExerciseItem = {
-  exercise_type: "multiple_choice" | "open_response"
+  exercise_type: ExerciseType
   prompt: string
   options: string[]
   correct_answer_index: number
   expected_answer?: string
   acceptable_answers?: string[]
   hint?: string
+  payload?: ExercisePayload | null
   explanation: string
   word: string
   phonetic: string
@@ -179,12 +195,55 @@ const LEVEL_PROFILES: Record<
   },
 }
 
+function normalizePromptKey(prompt: string): string {
+  return prompt.toLowerCase().replace(/\s+/g, " ").trim()
+}
+
+function buildTheoryContextBlock(topic: TopicDef, levelId: CefrLevel): string {
+  const theory = topic.theory ?? getDefaultTopicTheoryData(topic, levelId)
+  const parts: string[] = []
+  if (theory.concept) parts.push(`- Core Concept: ${theory.concept}`)
+  if (theory.formula && theory.formula.length > 0) {
+    const formulas = theory.formula
+      .slice(0, 5)
+      .map((f) => `${f.label}: ${f.text}`)
+      .join(" | ")
+    parts.push(`- Key Formulas: ${formulas}`)
+  }
+  if (theory.examples && theory.examples.length > 0) {
+    const examples = theory.examples
+      .slice(0, 4)
+      .map((e) => `"${e.en}" (${e.es})`)
+      .join(" | ")
+    parts.push(`- Reference Examples: ${examples}`)
+  }
+  if (theory.tips && theory.tips.length > 0) {
+    parts.push(`- Common Pitfalls & Tips: ${theory.tips.slice(0, 3).join(" | ")}`)
+  }
+  if (theory.keyWords && theory.keyWords.length > 0) {
+    parts.push(`- Topic Key Words: ${theory.keyWords.slice(0, 12).join(", ")}`)
+  }
+  return parts.length > 0 ? `\nTOPIC THEORY GROUNDING (align every item with these rules & pitfalls):\n${parts.join("\n")}\n` : ""
+}
+
+function buildAntiDuplicateBlock(existingPrompts: string[] = []): string {
+  const cleaned = existingPrompts
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 30)
+  if (cleaned.length === 0) return ""
+  return `\nANTI-DUPLICATE RULE (CRITICAL):
+Do NOT repeat, reuse the exact same sentence, or create near-identical variations of these existing bank items:
+${cleaned.map((p) => `- ${p}`).join("\n")}\n`
+}
+
 function buildMultipleChoicePrompt(
   count: number,
   levelId: CefrLevel,
   levelCode: string,
   topic: TopicDef,
   sampleWords: Array<{ english: string; spanish: string }>,
+  existingPrompts: string[] = [],
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const slug = (topic?.slug || "").toLowerCase()
@@ -193,6 +252,8 @@ function buildMultipleChoicePrompt(
   const sampleWordList = sampleWords.slice(0, 15).map((w) => w.english).join(", ")
   const isYoungLearner =
     levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const theoryBlock = buildTheoryContextBlock(topic, levelId)
+  const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
 
   if (isPhonetics) {
     return `You are a master Cambridge English phonetics author creating practice material for CEFR ${levelCode} (${profile.name}).
@@ -201,7 +262,7 @@ TOPIC: "${topic.title}"
 FOCUS: "${topic.focus}"
 DESCRIPTION: "${topic.description}"
 LEVEL CONSTRAINT: ${profile.sentenceLength}. Designed for ${profile.ageGroup}.
-
+${theoryBlock}${dedupeBlock}
 TASK:
 Create EXACTLY ${count} multiple-choice exercises testing pronunciation, phonetic sounds (IPA), syllable stress, vowel length, or sound discrimination suited for ${profile.name}.
 
@@ -247,7 +308,7 @@ TOPIC DETAILS:
 - Description: "${topic.description}"
 - Level: CEFR ${levelCode} (${profile.name})
 - Target Audience: ${profile.ageGroup}
-
+${theoryBlock}${dedupeBlock}
 STRICT LEVEL & SENTENCE LENGTH RULES:
 1. SENTENCE LENGTH: ${profile.sentenceLength}.
    ${profile.syntaxRules}
@@ -287,11 +348,14 @@ function buildOpenResponsePrompt(
   levelCode: string,
   topic: TopicDef,
   sampleWords: Array<{ english: string; spanish: string }>,
+  existingPrompts: string[] = [],
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
   const isYoungLearner =
     levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const theoryBlock = buildTheoryContextBlock(topic, levelId)
+  const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
 
   return `You are an expert Cambridge English author designing interactive OPEN-ENDED WRITING exercises for Spanish-speaking learners at CEFR ${levelCode} (${profile.name}).
 
@@ -301,7 +365,7 @@ TOPIC DETAILS:
 - Description: "${topic.description}"
 - Level: CEFR ${levelCode} (${profile.name})
 - Target Audience: ${profile.ageGroup}
-
+${theoryBlock}${dedupeBlock}
 STRICT LEVEL & LENGTH RULES:
 - ${profile.sentenceLength}.
 - ${profile.syntaxRules}
@@ -332,6 +396,159 @@ SAMPLE VOCABULARY TO WEAVE IN NATURALLY:
 - ${sampleWordList || "everyday useful vocabulary"}
 
 Generate EXACTLY ${count} distinct open-ended exercises.
+Return ONLY a valid JSON array matching the schema.`
+}
+
+function buildFlashcardPrompt(
+  count: number,
+  levelId: CefrLevel,
+  levelCode: string,
+  topic: TopicDef,
+  sampleWords: Array<{ english: string; spanish: string }>,
+  existingPrompts: string[] = [],
+): string {
+  const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
+  const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const theoryBlock = buildTheoryContextBlock(topic, levelId)
+  const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
+
+  return `You are a Cambridge English curriculum designer creating interactive FLASHCARDS for Spanish-speaking learners at CEFR ${levelCode} (${profile.name}).
+
+TOPIC: "${topic.title}"
+FOCUS: "${topic.focus}"
+TARGET AUDIENCE: ${profile.ageGroup}
+${theoryBlock}${dedupeBlock}
+TASK:
+Create EXACTLY ${count} distinct study flashcards teaching high-value words, chunks, or short pattern phrases tied directly to "${topic.title}".
+- "prompt": Concise study cue or card title (e.g. 'Flashcard: "${topic.title}" — key expression').
+- "front": Short English word or natural phrase on the front of the card (1 to 6 words).
+- "back": Natural Spanish translation or clear meaning on the back.
+- "example_en": Short natural English example sentence (${profile.sentenceLength}).
+- "example_es": Natural Spanish translation of the example sentence.
+- "phonetic": Accurate IPA transcription of "front".
+- "explanation": Short Spanish tip explaining when/how to use this item.
+- "word": Main English keyword.
+- "difficulty": "easy" or "medium".
+
+SAMPLE VOCABULARY: ${sampleWordList || "everyday useful vocabulary"}
+Return ONLY a valid JSON array matching the schema.`
+}
+
+function buildMatchPairsPrompt(
+  count: number,
+  levelId: CefrLevel,
+  levelCode: string,
+  topic: TopicDef,
+  sampleWords: Array<{ english: string; spanish: string }>,
+  existingPrompts: string[] = [],
+): string {
+  const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
+  const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const theoryBlock = buildTheoryContextBlock(topic, levelId)
+  const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
+
+  return `You are a Cambridge English game author creating interactive MATCH-THE-PAIRS exercises for CEFR ${levelCode} (${profile.name}).
+
+TOPIC: "${topic.title}"
+FOCUS: "${topic.focus}"
+TARGET AUDIENCE: ${profile.ageGroup}
+${theoryBlock}${dedupeBlock}
+TASK:
+Create EXACTLY ${count} distinct matching puzzles. Each puzzle has 4 or 5 UNAMBIGUOUS pairs where every left item matches ONLY ONE right item.
+Vary the pair style appropriately for the topic:
+- "en_es": English word/phrase ↔ Spanish translation (great for vocabulary and starters).
+- "grammar": Base/pronoun/cue ↔ target form (e.g. "I" ↔ "am", "go (past)" ↔ "went", "a" ↔ "cat").
+- "sentence_halves": Logical sentence starter ↔ natural ending applying "${topic.focus}".
+
+REQUIREMENTS:
+- "prompt": Clear short instruction in Spanish (e.g. "Conectá cada palabra con su traducción" or "Uní el sujeto con la forma correcta").
+- "pair_kind": "en_es" | "grammar" | "sentence_halves".
+- "pairs": Array of 4 or 5 objects with { "left": "...", "right": "...", "emoji": "optional single emoji" }. Every left and right MUST be unique within the puzzle.
+- "explanation": Clear rule summary (bilingual EN + '🇪🇸 En español:' for Young Learners).
+- "word": Main English keyword.
+- "phonetic": IPA of the keyword.
+- "spanish_translation": Brief Spanish summary of the puzzle.
+- "difficulty": "easy" or "medium".
+
+SAMPLE VOCABULARY: ${sampleWordList || "everyday useful vocabulary"}
+Return ONLY a valid JSON array matching the schema.`
+}
+
+function buildWordScramblePrompt(
+  count: number,
+  levelId: CefrLevel,
+  levelCode: string,
+  topic: TopicDef,
+  sampleWords: Array<{ english: string; spanish: string }>,
+  existingPrompts: string[] = [],
+): string {
+  const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
+  const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const isYoungLearner =
+    levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const theoryBlock = buildTheoryContextBlock(topic, levelId)
+  const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
+
+  return `You are a Cambridge English author creating WORD SCRAMBLE (sentence-ordering tile) exercises for CEFR ${levelCode} (${profile.name}).
+
+TOPIC: "${topic.title}"
+FOCUS: "${topic.focus}"
+LEVEL CONSTRAINT: ${profile.sentenceLength}. ${profile.syntaxRules}
+${theoryBlock}${dedupeBlock}
+TASK:
+Create EXACTLY ${count} distinct sentence-building puzzles testing word order and grammar for "${topic.title}".
+- Each target sentence MUST have ONLY ONE natural grammatical word order (avoid ambiguous adverb placement that allows multiple valid orders).
+- Keep ${isYoungLearner ? "4 to 8 words" : "6 to 12 words"} per target sentence.
+
+REQUIREMENTS:
+- "prompt": Short Spanish instruction (e.g. "Ordená las palabras para armar la oración correcta").
+- "target_sentence": Complete, properly punctuated English sentence.
+- "spanish_clue": Natural Spanish translation of the target sentence so the student knows the exact intended meaning.
+- "explanation": ${
+    isYoungLearner
+      ? "Short English word-order rule + ' 🇪🇸 En español: ' explanation."
+      : "Clear English word-order explanation + short ' 🇪🇸 En español: ' note."
+  }
+- "word": Key English word in the sentence.
+- "phonetic": IPA of the key word.
+- "difficulty": "easy" or "medium".
+
+SAMPLE VOCABULARY: ${sampleWordList || "everyday useful vocabulary"}
+Return ONLY a valid JSON array matching the schema.`
+}
+
+function buildPronunciationPrompt(
+  count: number,
+  levelId: CefrLevel,
+  levelCode: string,
+  topic: TopicDef,
+  sampleWords: Array<{ english: string; spanish: string }>,
+  existingPrompts: string[] = [],
+): string {
+  const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
+  const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const theoryBlock = buildTheoryContextBlock(topic, levelId)
+  const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
+
+  return `You are an English pronunciation & phonetics coach creating SPEAK-ALOUD PRONUNCIATION exercises for Spanish-speaking learners at CEFR ${levelCode} (${profile.name}).
+
+TOPIC: "${topic.title}"
+FOCUS: "${topic.focus}"
+TARGET AUDIENCE: ${profile.ageGroup}
+${theoryBlock}${dedupeBlock}
+TASK:
+Create EXACTLY ${count} distinct speaking & pronunciation drills (mix single tricky words and short natural phrases/sentences using "${topic.title}").
+- "prompt": Short encouraging Spanish instruction (e.g. "Escuchá y pronunciá en voz alta").
+- "target_phrase": The English word, phrase, or short sentence to pronounce (${profile.sentenceLength}).
+- "phonetic": Clear IPA transcription of the target phrase/word.
+- "spanish_meaning": Natural Spanish translation.
+- "focus_sound": The key phonetic contrast or stress pattern (e.g. "Sonido /θ/ con lengua entre dientes", "Terminación -ed /t/", "Vocal larga /iː/").
+- "slow_tips_es": Practical 1-sentence articulation tip in Spanish for Spanish speakers.
+- "explanation": Short bilingual tip reinforcing both sound and usage.
+- "word": Main keyword.
+- "difficulty": "easy" or "medium".
+
+SAMPLE VOCABULARY: ${sampleWordList || "everyday useful vocabulary"}
 Return ONLY a valid JSON array matching the schema.`
 }
 
@@ -394,6 +611,135 @@ function getOpenResponseSchema() {
         "word",
         "phonetic",
         "spanish_translation",
+        "difficulty",
+      ],
+    },
+  } as const
+}
+
+function getFlashcardSchema() {
+  return {
+    type: "ARRAY",
+    items: {
+      type: "OBJECT",
+      properties: {
+        prompt: { type: "STRING" },
+        front: { type: "STRING" },
+        back: { type: "STRING" },
+        example_en: { type: "STRING" },
+        example_es: { type: "STRING" },
+        phonetic: { type: "STRING" },
+        explanation: { type: "STRING" },
+        word: { type: "STRING" },
+        difficulty: { type: "STRING" },
+      },
+      required: [
+        "prompt",
+        "front",
+        "back",
+        "example_en",
+        "example_es",
+        "phonetic",
+        "explanation",
+        "word",
+        "difficulty",
+      ],
+    },
+  } as const
+}
+
+function getMatchPairsSchema() {
+  return {
+    type: "ARRAY",
+    items: {
+      type: "OBJECT",
+      properties: {
+        prompt: { type: "STRING" },
+        pair_kind: { type: "STRING" },
+        pairs: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              left: { type: "STRING" },
+              right: { type: "STRING" },
+              emoji: { type: "STRING" },
+            },
+            required: ["left", "right"],
+          },
+        },
+        explanation: { type: "STRING" },
+        word: { type: "STRING" },
+        phonetic: { type: "STRING" },
+        spanish_translation: { type: "STRING" },
+        difficulty: { type: "STRING" },
+      },
+      required: [
+        "prompt",
+        "pair_kind",
+        "pairs",
+        "explanation",
+        "word",
+        "phonetic",
+        "spanish_translation",
+        "difficulty",
+      ],
+    },
+  } as const
+}
+
+function getWordScrambleSchema() {
+  return {
+    type: "ARRAY",
+    items: {
+      type: "OBJECT",
+      properties: {
+        prompt: { type: "STRING" },
+        target_sentence: { type: "STRING" },
+        spanish_clue: { type: "STRING" },
+        explanation: { type: "STRING" },
+        word: { type: "STRING" },
+        phonetic: { type: "STRING" },
+        difficulty: { type: "STRING" },
+      },
+      required: [
+        "prompt",
+        "target_sentence",
+        "spanish_clue",
+        "explanation",
+        "word",
+        "phonetic",
+        "difficulty",
+      ],
+    },
+  } as const
+}
+
+function getPronunciationSchema() {
+  return {
+    type: "ARRAY",
+    items: {
+      type: "OBJECT",
+      properties: {
+        prompt: { type: "STRING" },
+        target_phrase: { type: "STRING" },
+        phonetic: { type: "STRING" },
+        spanish_meaning: { type: "STRING" },
+        focus_sound: { type: "STRING" },
+        slow_tips_es: { type: "STRING" },
+        explanation: { type: "STRING" },
+        word: { type: "STRING" },
+        difficulty: { type: "STRING" },
+      },
+      required: [
+        "prompt",
+        "target_phrase",
+        "phonetic",
+        "spanish_meaning",
+        "focus_sound",
+        "slow_tips_es",
+        "explanation",
+        "word",
         "difficulty",
       ],
     },
@@ -619,36 +965,265 @@ function validateOpenExercises(raw: unknown): GeneratedExerciseItem[] {
   return results
 }
 
+function validateFlashcardExercises(raw: unknown): GeneratedExerciseItem[] {
+  if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const results: GeneratedExerciseItem[] = []
+
+  for (const item of raw) {
+    if (!item || typeof item.front !== "string" || typeof item.back !== "string") continue
+    const front = item.front.trim()
+    const back = item.back.trim()
+    if (!front || !back) continue
+    const exampleEn = typeof item.example_en === "string" ? item.example_en.trim() : ""
+    const exampleEs = typeof item.example_es === "string" ? item.example_es.trim() : ""
+    const phonetic = typeof item.phonetic === "string" ? item.phonetic.trim() : ""
+    const prompt =
+      typeof item.prompt === "string" && item.prompt.trim()
+        ? item.prompt.trim()
+        : `Flashcard: ${front}`
+
+    results.push({
+      exercise_type: "flashcard",
+      prompt,
+      options: [],
+      correct_answer_index: 0,
+      expected_answer: front,
+      payload: {
+        front,
+        back,
+        exampleEn: exampleEn || undefined,
+        exampleEs: exampleEs || undefined,
+        phonetic: phonetic || undefined,
+      },
+      explanation:
+        typeof item.explanation === "string" && item.explanation.trim()
+          ? item.explanation.trim()
+          : `${front} = ${back}`,
+      word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : front.split(" ")[0] ?? front,
+      phonetic,
+      spanish_translation: back,
+      difficulty:
+        item.difficulty === "hard" ? "hard" : item.difficulty === "medium" ? "medium" : "easy",
+    })
+  }
+
+  return results
+}
+
+function validateMatchPairsExercises(raw: unknown): GeneratedExerciseItem[] {
+  if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const results: GeneratedExerciseItem[] = []
+
+  for (const item of raw) {
+    if (!item || typeof item.prompt !== "string" || !Array.isArray(item.pairs)) continue
+    const seenLeft = new Set<string>()
+    const seenRight = new Set<string>()
+    const pairs: MatchPairItem[] = []
+
+    for (let idx = 0; idx < item.pairs.length; idx++) {
+      const p = item.pairs[idx]
+      if (!p || typeof p.left !== "string" || typeof p.right !== "string") continue
+      const left = p.left.trim()
+      const right = p.right.trim()
+      if (!left || !right) continue
+      const lk = left.toLowerCase()
+      const rk = right.toLowerCase()
+      if (seenLeft.has(lk) || seenRight.has(rk)) continue
+      seenLeft.add(lk)
+      seenRight.add(rk)
+      pairs.push({
+        id: `pair_${idx + 1}`,
+        left,
+        right,
+        emoji: typeof p.emoji === "string" && p.emoji.trim() ? p.emoji.trim() : undefined,
+      })
+    }
+
+    if (pairs.length < 3) continue
+    const pairKind =
+      item.pair_kind === "grammar" || item.pair_kind === "sentence_halves"
+        ? item.pair_kind
+        : "en_es"
+
+    results.push({
+      exercise_type: "match_pairs",
+      prompt: item.prompt.trim(),
+      options: [],
+      correct_answer_index: 0,
+      expected_answer: pairs.map((p) => `${p.left} = ${p.right}`).join(" | "),
+      payload: {
+        pairs: pairs.slice(0, 6),
+        pairKind,
+      },
+      explanation:
+        typeof item.explanation === "string" && item.explanation.trim()
+          ? item.explanation.trim()
+          : "Conectá cada elemento con su pareja correcta.",
+      word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : pairs[0].left,
+      phonetic: typeof item.phonetic === "string" ? item.phonetic.trim() : "",
+      spanish_translation:
+        typeof item.spanish_translation === "string" ? item.spanish_translation.trim() : "",
+      difficulty:
+        item.difficulty === "hard" ? "hard" : item.difficulty === "medium" ? "medium" : "easy",
+    })
+  }
+
+  return results
+}
+
+function validateWordScrambleExercises(raw: unknown): GeneratedExerciseItem[] {
+  if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const results: GeneratedExerciseItem[] = []
+
+  for (const item of raw) {
+    if (!item || typeof item.target_sentence !== "string") continue
+    const targetSentence = item.target_sentence.trim().replace(/\s+/g, " ")
+    const rawTokens = splitSentenceToScrambleTokens(targetSentence)
+    if (rawTokens.length < 3) continue
+    const tokens = shuffleScrambleTokens(rawTokens)
+    const spanishClue = typeof item.spanish_clue === "string" ? item.spanish_clue.trim() : ""
+    const prompt =
+      typeof item.prompt === "string" && item.prompt.trim()
+        ? item.prompt.trim()
+        : "Ordená las palabras para armar la oración correcta"
+
+    results.push({
+      exercise_type: "word_scramble",
+      prompt,
+      options: [],
+      correct_answer_index: 0,
+      expected_answer: targetSentence,
+      hint: spanishClue || undefined,
+      payload: {
+        tokens,
+        targetSentence,
+        spanishClue: spanishClue || undefined,
+      },
+      explanation:
+        typeof item.explanation === "string" && item.explanation.trim()
+          ? item.explanation.trim()
+          : `Oración correcta: "${targetSentence}"`,
+      word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : rawTokens[0] ?? "",
+      phonetic: typeof item.phonetic === "string" ? item.phonetic.trim() : "",
+      spanish_translation: spanishClue,
+      difficulty:
+        item.difficulty === "hard" ? "hard" : item.difficulty === "medium" ? "medium" : "easy",
+    })
+  }
+
+  return results
+}
+
+function validatePronunciationExercises(raw: unknown): GeneratedExerciseItem[] {
+  if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const results: GeneratedExerciseItem[] = []
+
+  for (const item of raw) {
+    if (!item || typeof item.target_phrase !== "string") continue
+    const targetPhrase = item.target_phrase.trim()
+    if (!targetPhrase) continue
+    const phonetic = typeof item.phonetic === "string" ? item.phonetic.trim() : ""
+    const spanishMeaning = typeof item.spanish_meaning === "string" ? item.spanish_meaning.trim() : ""
+    const focusSound = typeof item.focus_sound === "string" ? item.focus_sound.trim() : ""
+    const slowTipsEs = typeof item.slow_tips_es === "string" ? item.slow_tips_es.trim() : ""
+    const prompt =
+      typeof item.prompt === "string" && item.prompt.trim()
+        ? item.prompt.trim()
+        : `Escuchá y pronunciá: "${targetPhrase}"`
+
+    results.push({
+      exercise_type: "pronunciation",
+      prompt,
+      options: [],
+      correct_answer_index: 0,
+      expected_answer: targetPhrase,
+      hint: slowTipsEs || undefined,
+      payload: {
+        targetPhrase,
+        phonetic: phonetic || undefined,
+        spanishMeaning: spanishMeaning || undefined,
+        focusSound: focusSound || undefined,
+        slowTipsEs: slowTipsEs || undefined,
+      },
+      explanation:
+        typeof item.explanation === "string" && item.explanation.trim()
+          ? item.explanation.trim()
+          : slowTipsEs || `Pronunciá "${targetPhrase}" prestando atención a ${focusSound || "la entonación"}.`,
+      word:
+        typeof item.word === "string" && item.word.trim()
+          ? item.word.trim()
+          : targetPhrase.split(" ")[0] ?? targetPhrase,
+      phonetic,
+      spanish_translation: spanishMeaning,
+      difficulty:
+        item.difficulty === "hard" ? "hard" : item.difficulty === "medium" ? "medium" : "easy",
+    })
+  }
+
+  return results
+}
+
 async function generateSingleBatch(params: {
-  kind: "multiple_choice" | "open_response"
+  kind: ExerciseType
   count: number
   levelId: CefrLevel
   levelCode: string
   topic: TopicDef
   sampleWords: Array<{ english: string; spanish: string }>
   modelsToTry: string[]
+  existingPrompts: string[]
 }): Promise<{ items: GeneratedExerciseItem[]; modelUsed: string }> {
-  const { kind, count, levelId, levelCode, topic, sampleWords, modelsToTry } = params
+  const { kind, count, levelId, levelCode, topic, sampleWords, modelsToTry, existingPrompts } = params
   const isYoungLearner =
     levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
 
-  const prompt =
-    kind === "open_response"
-      ? buildOpenResponsePrompt(count, levelId, levelCode, topic, sampleWords)
-      : buildMultipleChoicePrompt(count, levelId, levelCode, topic, sampleWords)
+  let prompt: string
+  let schema: unknown
+  let validator: (raw: unknown) => GeneratedExerciseItem[]
+  let temperature = 0.5
 
-  const schema =
-    kind === "open_response" ? getOpenResponseSchema() : getMultipleChoiceSchema(isYoungLearner)
+  switch (kind) {
+    case "open_response":
+      prompt = buildOpenResponsePrompt(count, levelId, levelCode, topic, sampleWords, existingPrompts)
+      schema = getOpenResponseSchema()
+      validator = validateOpenExercises
+      temperature = 0.55
+      break
+    case "flashcard":
+      prompt = buildFlashcardPrompt(count, levelId, levelCode, topic, sampleWords, existingPrompts)
+      schema = getFlashcardSchema()
+      validator = validateFlashcardExercises
+      break
+    case "match_pairs":
+      prompt = buildMatchPairsPrompt(count, levelId, levelCode, topic, sampleWords, existingPrompts)
+      schema = getMatchPairsSchema()
+      validator = validateMatchPairsExercises
+      break
+    case "word_scramble":
+      prompt = buildWordScramblePrompt(count, levelId, levelCode, topic, sampleWords, existingPrompts)
+      schema = getWordScrambleSchema()
+      validator = validateWordScrambleExercises
+      break
+    case "pronunciation":
+      prompt = buildPronunciationPrompt(count, levelId, levelCode, topic, sampleWords, existingPrompts)
+      schema = getPronunciationSchema()
+      validator = validatePronunciationExercises
+      break
+    default:
+      prompt = buildMultipleChoicePrompt(count, levelId, levelCode, topic, sampleWords, existingPrompts)
+      schema = getMultipleChoiceSchema(isYoungLearner)
+      validator = validateMultipleChoiceExercises
+      break
+  }
 
   const { result, modelUsed } = await callWithFallback(modelsToTry, async (model, { timeoutMs }) => {
     const raw = await callGemini(prompt, model, {
       schema,
-      temperature: kind === "open_response" ? 0.55 : 0.5,
+      temperature,
       thinkingLevel: "LOW",
       timeoutMs,
     })
-    const parsed =
-      kind === "open_response" ? validateOpenExercises(raw) : validateMultipleChoiceExercises(raw)
+    const parsed = validator(raw)
     if (parsed.length === 0) {
       throw new Error("Generated exercises failed validation")
     }
@@ -658,21 +1233,29 @@ async function generateSingleBatch(params: {
   return { items: result, modelUsed }
 }
 
-function dedupeExercisesByPrompt(items: GeneratedExerciseItem[]): GeneratedExerciseItem[] {
-  const seen = new Set<string>()
+function dedupeExercisesByPrompt(
+  items: GeneratedExerciseItem[],
+  existingPrompts: string[] = [],
+): GeneratedExerciseItem[] {
+  const seen = new Set<string>(existingPrompts.map(normalizePromptKey).filter(Boolean))
   const out: GeneratedExerciseItem[] = []
   for (const item of items) {
-    const key = item.prompt.toLowerCase().replace(/\s+/g, " ").trim()
-    if (!key || seen.has(key)) continue
+    const key = normalizePromptKey(item.prompt)
+    const answerKey =
+      item.exercise_type === "word_scramble" || item.exercise_type === "pronunciation" || item.exercise_type === "flashcard"
+        ? normalizePromptKey(item.expected_answer ?? "")
+        : ""
+    if (!key || seen.has(key) || (answerKey && seen.has(answerKey))) continue
     seen.add(key)
+    if (answerKey) seen.add(answerKey)
     out.push(item)
   }
   return out
 }
 
 /**
- * Generates calibrated CEFR exercises (multiple choice, open response, or mixed)
- * with automatic fallback from Gemini 4 Hydrogen and optional Decision-1 QA auditing.
+ * Generates calibrated CEFR exercises across all 6 formats with theory grounding,
+ * anti-duplicate filtering, automatic model fallback, and optional Decision-1 QA auditing.
  */
 export async function generateTopicExercisesDetailed(
   count: number,
@@ -684,31 +1267,36 @@ export async function generateTopicExercisesDetailed(
     mode?: ExerciseGenMode
     tier?: ExerciseGenTier
     runQa?: boolean
+    existingPrompts?: string[]
   },
 ): Promise<ExerciseGenerationResult> {
   const mode = options?.mode ?? "multiple_choice"
   const tier = options?.tier ?? (mode === "multiple_choice" ? "lightweight" : "heavy")
   const runQa = options?.runQa ?? true
+  const existingPrompts = options?.existingPrompts ?? []
   const modelsToTry = resolveModelChain(tier)
 
   let rawItems: GeneratedExerciseItem[] = []
   let modelUsed = modelsToTry[0] ?? EXERCISE_MODEL
 
   async function runSettledBatches(
-    batches: Array<{ kind: "multiple_choice" | "open_response"; count: number }>,
+    batches: Array<{ kind: ExerciseType; count: number }>,
   ): Promise<{ items: GeneratedExerciseItem[]; modelUsed: string }> {
     const settled = await Promise.allSettled(
-      batches.map((b) =>
-        generateSingleBatch({
-          kind: b.kind,
-          count: b.count,
-          levelId,
-          levelCode,
-          topic,
-          sampleWords,
-          modelsToTry,
-        }),
-      ),
+      batches
+        .filter((b) => b.count > 0)
+        .map((b) =>
+          generateSingleBatch({
+            kind: b.kind,
+            count: b.count,
+            levelId,
+            levelCode,
+            topic,
+            sampleWords,
+            modelsToTry,
+            existingPrompts,
+          }),
+        ),
     )
 
     const fulfilled = settled.filter(
@@ -722,12 +1310,32 @@ export async function generateTopicExercisesDetailed(
     }
 
     return {
-      items: dedupeExercisesByPrompt(fulfilled.flatMap((r) => r.value.items)),
+      items: dedupeExercisesByPrompt(
+        fulfilled.flatMap((r) => r.value.items),
+        existingPrompts,
+      ),
       modelUsed: fulfilled[0].value.modelUsed,
     }
   }
 
-  if (mode === "mixed" && count >= 2) {
+  if (mode === "interactive_mix" && count >= 3) {
+    const isPhonetics =
+      topic.slug.toLowerCase().includes("phonetics") || topic.slug.toLowerCase().includes("pronunciation")
+    const mcCount = Math.max(1, Math.round(count * 0.35))
+    const matchCount = Math.max(1, Math.round(count * 0.25))
+    const scrambleCount = Math.max(1, Math.round(count * 0.25))
+    const extraCount = Math.max(1, count - mcCount - matchCount - scrambleCount)
+    const extraKind: ExerciseType = isPhonetics ? "pronunciation" : "open_response"
+
+    const combined = await runSettledBatches([
+      { kind: "multiple_choice", count: mcCount },
+      { kind: "match_pairs", count: matchCount },
+      { kind: "word_scramble", count: scrambleCount },
+      { kind: extraKind, count: extraCount },
+    ])
+    rawItems = combined.items
+    modelUsed = combined.modelUsed
+  } else if (mode === "mixed" && count >= 2) {
     const openCount = Math.ceil(count / 2)
     const mcCount = count - openCount
     const combined = await runSettledBatches([
@@ -737,7 +1345,15 @@ export async function generateTopicExercisesDetailed(
     rawItems = combined.items
     modelUsed = combined.modelUsed
   } else {
-    const kind = mode === "open_response" ? "open_response" : "multiple_choice"
+    const kind: ExerciseType =
+      mode === "open_response" ||
+      mode === "flashcard" ||
+      mode === "match_pairs" ||
+      mode === "word_scramble" ||
+      mode === "pronunciation"
+        ? mode
+        : "multiple_choice"
+
     if (count > 10) {
       const firstHalf = Math.ceil(count / 2)
       const secondHalf = count - firstHalf
@@ -756,8 +1372,9 @@ export async function generateTopicExercisesDetailed(
         topic,
         sampleWords,
         modelsToTry,
+        existingPrompts,
       })
-      rawItems = dedupeExercisesByPrompt(batch.items)
+      rawItems = dedupeExercisesByPrompt(batch.items, existingPrompts)
       modelUsed = batch.modelUsed
     }
   }

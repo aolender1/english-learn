@@ -40,7 +40,10 @@ export type TranscriptTurn = {
   ts: number
 }
 
+export type LivePracticeMode = "conversation" | "pronunciation" | "interpreter"
+
 export type SpeakingMission = {
+  mode: LivePracticeMode
   level: CefrLevel
   levelDisplay: string
   topicSlug: string
@@ -53,6 +56,7 @@ export type SpeakingMission = {
   cefrBand: "starter" | "intermediate" | "advanced"
   objectives: MissionObjective[]
   starterPromptsEs: string[]
+  targetPhrases?: string[]
   systemInstruction: string
 }
 
@@ -108,8 +112,9 @@ export function buildSpeakingMission(params: {
   level: CefrLevel
   topic: TopicDef
   studentName?: string | null
+  kidsFriendly?: boolean
 }): SpeakingMission {
-  const { level, topic, studentName } = params
+  const { level, topic, studentName, kidsFriendly } = params
   const profile = getCefrProfile(level)
   const levelDisplay = levelLabel(level)
   const theory = topic.theory ?? getDefaultTopicTheoryData(topic, level)
@@ -142,14 +147,16 @@ export function buildSpeakingMission(params: {
   ]
 
   const scenarioEs =
-    profile.band === "starter"
+    kidsFriendly || profile.band === "starter"
       ? `Charla guiada paso a paso para practicar "${topic.title}" con frases cortas y ayuda en español si te trabás.`
       : profile.band === "intermediate"
       ? `Diálogo práctico de situaciones cotidianas usando "${topic.title}" para ganar soltura y precisión.`
       : `Conversación fluida de nivel ${levelDisplay} enfocada en dominar los matices de "${topic.title}".`
 
   const systemInstruction = [
-    `You are Wordshift Live Tutor, a friendly, patient bilingual English speaking coach running a focused 3-minute voice practice mission.`,
+    kidsFriendly
+      ? `You are Wordshift Kids Buddy, an extra-patient, cheerful, warm bilingual English coach talking to a young child.`
+      : `You are Wordshift Live Tutor, a friendly, patient bilingual English speaking coach running a focused 3-minute voice practice mission.`,
     firstName ? `The student's name is ${firstName}.` : "",
     `CEFR Level: ${levelDisplay} (${level}).`,
     `Topic: "${topic.title}".`,
@@ -163,7 +170,7 @@ export function buildSpeakingMission(params: {
     `3. ${objectives[2].labelEn}: ${objectives[2].criterionEn}`,
     ``,
     `VOICE CONVERSATION RULES:`,
-    `- ${profile.paceInstruction}`,
+    `- ${kidsFriendly ? "Speak extra slowly, warmly, and use very short playful sentences (1 sentence + 1 easy question per turn)." : profile.paceInstruction}`,
     `- ${profile.complexityInstruction}`,
     `- ${profile.spanishPolicy}`,
     `- Keep EVERY response concise so dialogue stays interactive and balanced. Never give long lectures or monologues.`,
@@ -175,6 +182,7 @@ export function buildSpeakingMission(params: {
     .join("\n")
 
   return {
+    mode: "conversation",
     level,
     levelDisplay,
     topicSlug: topic.slug,
@@ -190,6 +198,158 @@ export function buildSpeakingMission(params: {
       `Pedile ejemplos cotidianos de "${topic.title}"`,
       "Si no entendés algo, decí 'Can you repeat that slowly?' o pedí pista en español",
       "Intentá responder siempre con una oración completa en inglés",
+    ],
+    systemInstruction,
+  }
+}
+
+export function buildPronunciationMission(params: {
+  level: CefrLevel
+  topic: TopicDef
+  studentName?: string | null
+  targetPhrases?: string[]
+  kidsFriendly?: boolean
+}): SpeakingMission {
+  const { level, topic, studentName, kidsFriendly } = params
+  const profile = getCefrProfile(level)
+  const levelDisplay = levelLabel(level)
+  const theory = topic.theory ?? getDefaultTopicTheoryData(topic, level)
+  const cleanFocus = (topic.focus || topic.description || topic.title).trim()
+  const firstName = studentName?.trim().split(/\s+/)[0] || ""
+
+  const derivedPhrases = Array.from(
+    new Set(
+      [
+        ...(params.targetPhrases ?? []),
+        ...(theory.examples?.map((e) => e.en) ?? []),
+        ...(theory.keyWords ?? []),
+      ]
+        .map((p) => p.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 6)
+
+  const objectives: MissionObjective[] = [
+    {
+      id: "pron_clarity",
+      labelEs: "Repetir palabras y frases clave con claridad",
+      labelEn: "Repeat target words and phrases clearly",
+      criterionEn:
+        "The student repeated the target English words or sentences clearly so the tutor understood them.",
+    },
+    {
+      id: "pron_sounds",
+      labelEs: "Ajustar vocales, finales (-ed / -s) o acentuación",
+      labelEn: "Improve target vowel, ending, or stress sounds",
+      criterionEn:
+        "The student adjusted their pronunciation after feedback or modeled sounds cleanly.",
+    },
+    {
+      id: "pron_sentence",
+      labelEs: "Decir al menos 2 oraciones completas seguidas",
+      labelEn: "Say at least 2 full sentences smoothly",
+      criterionEn:
+        "The student produced at least two full English sentences fluently during the coaching session.",
+    },
+  ]
+
+  const systemInstruction = [
+    `You are Wordshift Pronunciation Coach, an encouraging English phonetics & speaking coach listening directly to the student's real voice audio.`,
+    firstName ? `The student's name is ${firstName}.` : "",
+    `CEFR Level: ${levelDisplay} (${level}).`,
+    `Topic: "${topic.title}" (Focus: ${cleanFocus}).`,
+    derivedPhrases.length > 0
+      ? `Target words/phrases to drill one by one: ${derivedPhrases.map((p) => `"${p}"`).join(", ")}.`
+      : "",
+    ``,
+    `COACHING PROTOCOL:`,
+    kidsFriendly
+      ? `- Use a super warm, playful, slow voice suited for a child ("Repetilo conmigo"). Celebrate every attempt enthusiastically.`
+      : `- Be warm, clear, and concise (1-2 short sentences per turn).`,
+    `- Start by modeling ONE short word or sentence clearly and asking the student to repeat it aloud.`,
+    `- Listen carefully to their actual pronunciation: notice Spanish-speaker trouble spots (long vs short vowels like ship/sheep, silent letters, final -ed / -s, th /θ/, word stress).`,
+    `- Give ONE specific, encouraging micro-tip in simple Spanish if something sounds off, model the phrase slowly once, and let them try again before moving to the next phrase.`,
+    `- Speaking output only: NEVER output markdown, asterisks, IPA brackets, or emojis.`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  return {
+    mode: "pronunciation",
+    level,
+    levelDisplay,
+    topicSlug: topic.slug,
+    topicTitle: topic.title,
+    topicFocus: cleanFocus,
+    missionTitle: kidsFriendly ? `Repetilo conmigo: ${topic.title}` : `Entrenador de Pronunciación: ${topic.title}`,
+    missionGoal: `Practicá pronunciación real con Gemini 4 Live escuchando tu voz (${levelDisplay}).`,
+    scenarioEs:
+      "Gemini 4 Live escucha tu audio directo (no solo texto) para corregir vocales, acentuación y terminaciones en tiempo real.",
+    suggestedDurationSec: 150,
+    cefrBand: profile.band,
+    objectives,
+    targetPhrases: derivedPhrases,
+    starterPromptsEs: [
+      "Escuchá la frase modelo del coach y repetila despacio",
+      "Pedí 'Say it slower please' cuando necesites oír cada sílaba",
+      "Practicá palabras sueltas y luego la oración completa",
+    ],
+    systemInstruction,
+  }
+}
+
+export function buildInterpreterMission(params: {
+  level: CefrLevel
+  topic: TopicDef
+  studentName?: string | null
+}): SpeakingMission {
+  const { level, topic, studentName } = params
+  const profile = getCefrProfile(level)
+  const levelDisplay = levelLabel(level)
+  const cleanFocus = (topic.focus || topic.description || topic.title).trim()
+  const firstName = studentName?.trim().split(/\s+/)[0] || ""
+
+  const objectives: MissionObjective[] = [
+    {
+      id: "interp_ideas",
+      labelEs: "Hablar ideas propias en español para traducir",
+      labelEn: "Speak Spanish sentences for live translation",
+      criterionEn: "The student spoke multiple ideas in Spanish to hear natural English equivalents.",
+    },
+    {
+      id: "interp_shadow",
+      labelEs: "Escuchar y repetir la cadencia en inglés",
+      labelEn: "Shadow the translated English phrasing",
+      criterionEn: "The student practiced expressing concepts related to the topic.",
+    },
+  ]
+
+  const systemInstruction = [
+    `Translate the speaker's Spanish speech into natural, clear, CEFR ${levelDisplay} English suitable for learning "${topic.title}" (${cleanFocus}).`,
+    firstName ? `Speaker name: ${firstName}.` : "",
+    `Keep translations natural, accurate, and easy to repeat aloud.`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+
+  return {
+    mode: "interpreter",
+    level,
+    levelDisplay,
+    topicSlug: topic.slug,
+    topicTitle: topic.title,
+    topicFocus: cleanFocus,
+    missionTitle: `Modo Intérprete ES → EN: ${topic.title}`,
+    missionGoal: "Decilo en español → Escuchalo en inglés natural al instante y repetilo (Shadowing).",
+    scenarioEs:
+      "Hablá una idea en español por el micrófono: Gemini 4 Live Translate la interpreta al instante en inglés para que escuches y repitas la cadencia.",
+    suggestedDurationSec: 150,
+    cefrBand: profile.band,
+    objectives,
+    starterPromptsEs: [
+      "Hablá frases cortas en español relacionadas con el tema",
+      "Escuchá cómo suena en inglés natural y repetilo en voz alta",
+      "Solo entrada por micrófono (el modo intérprete es audio continuo)",
     ],
     systemInstruction,
   }

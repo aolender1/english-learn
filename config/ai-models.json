@@ -38,10 +38,20 @@
     "live": {
       "id": "live",
       "name": "Práctica Oral en Vivo (Live API)",
-      "description": "Conversaciones guiadas en tiempo real voz-a-voz con transcripción bidireccional calibradas por nivel MCER.",
-      "primaryModel": "gemini-3.8-live",
-      "fallbackModels": [],
+      "description": "Conversaciones guiadas en tiempo real voz-a-voz con transcripción bidireccional, baja latencia y reducción de eco calibradas por nivel MCER.",
+      "primaryModel": "gemini-4-live",
+      "fallbackModels": [
+        "gemini-3.8-live"
+      ],
       "envOverride": "GEMINI_LIVE_MODEL"
+    },
+    "liveTranslate": {
+      "id": "liveTranslate",
+      "name": "Traducción Oral en Vivo (Live Translate)",
+      "description": "Intérprete voz-a-voz en streaming continuo entre inglés y español para modos de shadowing y traducción instantánea.",
+      "primaryModel": "gemini-4-live-translate",
+      "fallbackModels": [],
+      "envOverride": "GEMINI_LIVE_TRANSLATE_MODEL"
     }
   },
   "models": {
@@ -97,12 +107,38 @@
         "Explicaciones bilingües detalladas"
       ]
     },
+    "gemini-4-live": {
+      "id": "gemini-4-live",
+      "name": "Gemini 4 Live",
+      "tier": "live",
+      "role": "Tutor conversacional voz-a-voz en tiempo real de última generación",
+      "description": "Reemplazo directo de Gemini 3.8 Live con latencia ultrabaja (~0.39s), mejor cancelación de eco y audio nativo expresivo por WebSocket.",
+      "contextWindow": "128K tokens",
+      "strengths": [
+        "Tiempo a primer audio ~0.39s (3x más rápido)",
+        "Mejor reducción de eco para altavoces y celulares",
+        "Transcripción simultánea y audio nativo multimodal"
+      ]
+    },
+    "gemini-4-live-translate": {
+      "id": "gemini-4-live-translate",
+      "name": "Gemini 4 Live Translate",
+      "tier": "live",
+      "role": "Intérprete voz-a-voz en tiempo real en 70+ idiomas",
+      "description": "Modelo dedicado de traducción simultánea por streaming continuo para práctica de shadowing e interpretación inglés-español.",
+      "contextWindow": "128K tokens",
+      "strengths": [
+        "Traducción continua sin esperar fin de turno",
+        "Soporte nativo inglés-español y 70+ idiomas",
+        "Ideal para ejercicios de repetición y cadencia"
+      ]
+    },
     "gemini-3.8-live": {
       "id": "gemini-3.8-live",
       "name": "Gemini 3.8 Live",
-      "tier": "live",
-      "role": "Tutor conversacional voz-a-voz en tiempo real",
-      "description": "Modelo multimodal bidireccional de ultra baja latencia por WebSocket con transcripción de entrada/salida para misiones orales guiadas por nivel MCER.",
+      "tier": "fallback",
+      "role": "Respaldo automático para tutoría oral en tiempo real",
+      "description": "Modelo multimodal bidireccional por WebSocket utilizado como respaldo si Gemini 4 Live no está disponible temporalmente.",
       "contextWindow": "128K tokens",
       "strengths": [
         "Voz bidireccional en tiempo real (PCM 16kHz / 24kHz)",

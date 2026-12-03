@@ -87,6 +87,7 @@ export const exercises = pgTable("exercises", {
   expectedAnswer: text("expected_answer"),
   acceptableAnswers: jsonb("acceptable_answers"),
   hint: text("hint"),
+  payload: jsonb("payload"),
   mediaAssetId: uuid("media_asset_id").references(() => mediaAssets.id, { onDelete: "set null" }),
   explanation: text("explanation").notNull(),
   word: text("word"),
@@ -97,7 +98,10 @@ export const exercises = pgTable("exercises", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  check("exercises_exercise_type_check", sql`${table.exerciseType} in ('multiple_choice', 'open_response')`),
+  check(
+    "exercises_exercise_type_check",
+    sql`${table.exerciseType} in ('multiple_choice', 'open_response', 'flashcard', 'match_pairs', 'word_scramble', 'pronunciation')`,
+  ),
   index("idx_exercises_topic_level").on(table.topicSlug, table.level),
   index("idx_exercises_word").on(table.word),
   index("idx_exercises_type").on(table.exerciseType),

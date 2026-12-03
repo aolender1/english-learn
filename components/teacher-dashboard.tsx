@@ -34,6 +34,19 @@ import {
   X,
 } from "lucide-react"
 import { cefrLevels, levelLabel, type CefrLevel, type QuestionMedia } from "@/lib/question-bank"
+import {
+  EXERCISE_TYPE_LABELS,
+  shuffleScrambleTokens,
+  splitSentenceToScrambleTokens,
+  type ExercisePayload,
+  type ExerciseType,
+  type FlashcardPayload,
+  type MatchPairItem,
+  type MatchPairsPayload,
+  type PronunciationPayload,
+  type WordScramblePayload,
+} from "@/lib/exercise-payloads"
+import type { ExerciseGenMode } from "@/lib/gemini"
 import { AudioWordBadge } from "@/components/audio-word-badge"
 import { TeacherMediaPicker } from "@/components/teacher-media-picker"
 import { getDefaultTopicTheoryData, type TopicTheoryData } from "@/lib/topics"
@@ -148,13 +161,14 @@ type ExerciseItem = {
   id: string
   topicSlug: string
   level: string
-  exerciseType?: "multiple_choice" | "open_response"
+  exerciseType?: ExerciseType
   prompt: string
   options: string[]
   correctAnswerIndex: number
   expectedAnswer?: string | null
   acceptableAnswers?: string[] | null
   hint?: string | null
+  payload?: ExercisePayload | null
   mediaAssetId?: string | null
   media?: QuestionMedia | null
   explanation: string
@@ -164,6 +178,29 @@ type ExerciseItem = {
   difficulty: string
   createdBy: string
   createdAt: string
+}
+
+type PreviewExerciseItem = {
+  localId: string
+  selected: boolean
+  topicSlug: string
+  level: string
+  exerciseType: ExerciseType
+  prompt: string
+  options: string[]
+  correctAnswerIndex: number
+  expectedAnswer: string | null
+  acceptableAnswers: string[] | null
+  hint: string | null
+  payload: ExercisePayload | null
+  mediaAssetId: string | null
+  media: QuestionMedia | null
+  explanation: string
+  word: string
+  phonetic: string
+  spanishTranslation: string
+  difficulty: string
+  createdBy: string
 }
 
 function formatDate(value: string | null) {
@@ -347,10 +384,14 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [curatingMedia, setCuratingMedia] = useState(false)
   const [mediaPickerExercise, setMediaPickerExercise] = useState<ExerciseItem | null>(null)
   const [aiCount, setAiCount] = useState(5)
-  const [aiMode, setAiMode] = useState<"multiple_choice" | "open_response" | "mixed">("mixed")
+  const [aiMode, setAiMode] = useState<ExerciseGenMode>("interactive_mix")
   const [aiTier, setAiTier] = useState<"heavy" | "lightweight">("heavy")
+  const [previewBeforeSave, setPreviewBeforeSave] = useState(true)
+  const [previewItems, setPreviewItems] = useState<PreviewExerciseItem[]>([])
+  const [previewMeta, setPreviewMeta] = useState<{ modelUsed?: string; qaText?: string } | null>(null)
+  const [savingPreview, setSavingPreview] = useState(false)
   const [exerciseForm, setExerciseForm] = useState({
-    exerciseType: "multiple_choice" as "multiple_choice" | "open_response",
+    exerciseType: "multiple_choice" as ExerciseType,
     prompt: "",
     option0: "",
     option1: "",
@@ -362,7 +403,29 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     hint: "",
     explanation: "",
     word: "",
+    phonetic: "",
+    spanishTranslation: "",
     difficulty: "medium",
+    // Flashcard fields
+    fcFront: "",
+    fcBack: "",
+    fcExampleEn: "",
+    fcExampleEs: "",
+    // Match Pairs fields
+    mpPairKind: "en_es" as "en_es" | "grammar" | "sentence_halves",
+    mpPairs: [
+      { id: "pair_1", left: "", right: "", emoji: "" },
+      { id: "pair_2", left: "", right: "", emoji: "" },
+      { id: "pair_3", left: "", right: "", emoji: "" },
+      { id: "pair_4", left: "", right: "", emoji: "" },
+    ] as MatchPairItem[],
+    // Word Scramble fields
+    wsTargetSentence: "",
+    wsSpanishClue: "",
+    // Pronunciation fields
+    prTargetPhrase: "",
+    prFocusSound: "",
+    prSlowTipsEs: "",
   })
 
   // Invitations tab state
@@ -692,57 +755,212 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   }
 
   // Exercise actions
+  function resetExerciseForm() {
+    setExerciseForm({
+      exerciseType: "multiple_choice",
+      prompt: "",
+      option0: "",
+      option1: "",
+      option2: "",
+      option3: "",
+      correctAnswerIndex: 0,
+      expectedAnswer: "",
+      acceptableAnswersText: "",
+      hint: "",
+      explanation: "",
+      word: "",
+      phonetic: "",
+      spanishTranslation: "",
+      difficulty: "medium",
+      fcFront: "",
+      fcBack: "",
+      fcExampleEn: "",
+      fcExampleEs: "",
+      mpPairKind: "en_es",
+      mpPairs: [
+        { id: "pair_1", left: "", right: "", emoji: "" },
+        { id: "pair_2", left: "", right: "", emoji: "" },
+        { id: "pair_3", left: "", right: "", emoji: "" },
+        { id: "pair_4", left: "", right: "", emoji: "" },
+      ],
+      wsTargetSentence: "",
+      wsSpanishClue: "",
+      prTargetPhrase: "",
+      prFocusSound: "",
+      prSlowTipsEs: "",
+    })
+  }
+
   async function saveExercise(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true)
     setMessage(null)
 
-    const isOpen = exerciseForm.exerciseType === "open_response"
-    const options = isOpen
-      ? []
-      : [exerciseForm.option0, exerciseForm.option1, exerciseForm.option2, exerciseForm.option3].filter(
-          (o) => o.trim().length > 0
-        )
+    const type = exerciseForm.exerciseType
+    let bodyPayload: Record<string, unknown>
 
-    if (isOpen && !exerciseForm.expectedAnswer.trim()) {
-      setMessage({ text: "Please provide the expected model answer.", error: true })
-      setBusy(false)
-      return
+    if (type === "multiple_choice") {
+      const options = [
+        exerciseForm.option0,
+        exerciseForm.option1,
+        exerciseForm.option2,
+        exerciseForm.option3,
+      ].filter((o) => o.trim().length > 0)
+      if (options.length < 2) {
+        setMessage({ text: "Please provide at least 2 options.", error: true })
+        setBusy(false)
+        return
+      }
+      const correctIdx = Math.min(exerciseForm.correctAnswerIndex, options.length - 1)
+      bodyPayload = {
+        exerciseType: "multiple_choice",
+        prompt: exerciseForm.prompt,
+        options,
+        correctAnswerIndex: correctIdx,
+        expectedAnswer: options[correctIdx] ?? "",
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "open_response") {
+      if (!exerciseForm.expectedAnswer.trim()) {
+        setMessage({ text: "Please provide the expected model answer.", error: true })
+        setBusy(false)
+        return
+      }
+      const acceptableAnswers = exerciseForm.acceptableAnswersText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+      bodyPayload = {
+        exerciseType: "open_response",
+        prompt: exerciseForm.prompt,
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer: exerciseForm.expectedAnswer.trim(),
+        acceptableAnswers,
+        hint: exerciseForm.hint.trim(),
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "flashcard") {
+      if (!exerciseForm.fcFront.trim() || !exerciseForm.fcBack.trim()) {
+        setMessage({ text: "Flashcard requires both Front (English) and Back (Spanish).", error: true })
+        setBusy(false)
+        return
+      }
+      const fcPayload: FlashcardPayload = {
+        front: exerciseForm.fcFront.trim(),
+        back: exerciseForm.fcBack.trim(),
+        exampleEn: exerciseForm.fcExampleEn.trim() || undefined,
+        exampleEs: exerciseForm.fcExampleEs.trim() || undefined,
+        phonetic: exerciseForm.phonetic.trim() || undefined,
+      }
+      bodyPayload = {
+        exerciseType: "flashcard",
+        prompt: exerciseForm.prompt.trim() || `Flashcard: ${fcPayload.front}`,
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer: fcPayload.front,
+        payload: fcPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word.trim() || fcPayload.front,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: fcPayload.back,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "match_pairs") {
+      const cleanPairs = exerciseForm.mpPairs
+        .map((p, idx) => ({
+          id: p.id || `pair_${idx + 1}`,
+          left: p.left.trim(),
+          right: p.right.trim(),
+          emoji: p.emoji?.trim() || undefined,
+        }))
+        .filter((p) => p.left && p.right)
+      if (cleanPairs.length < 2) {
+        setMessage({ text: "Match Pairs requires at least 2 complete pairs.", error: true })
+        setBusy(false)
+        return
+      }
+      const mpPayload: MatchPairsPayload = {
+        pairs: cleanPairs,
+        pairKind: exerciseForm.mpPairKind,
+      }
+      bodyPayload = {
+        exerciseType: "match_pairs",
+        prompt: exerciseForm.prompt.trim() || "Conectá cada concepto con su pareja correcta",
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer: cleanPairs.map((p) => `${p.left} = ${p.right}`).join(" | "),
+        payload: mpPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word.trim() || cleanPairs[0].left,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "word_scramble") {
+      const targetSentence = exerciseForm.wsTargetSentence.trim().replace(/\s+/g, " ")
+      const rawTokens = splitSentenceToScrambleTokens(targetSentence)
+      if (rawTokens.length < 2) {
+        setMessage({ text: "Word Scramble requires a sentence with at least 2 words.", error: true })
+        setBusy(false)
+        return
+      }
+      const wsPayload: WordScramblePayload = {
+        tokens: shuffleScrambleTokens(rawTokens),
+        targetSentence,
+        spanishClue: exerciseForm.wsSpanishClue.trim() || undefined,
+      }
+      bodyPayload = {
+        exerciseType: "word_scramble",
+        prompt: exerciseForm.prompt.trim() || "Ordená las palabras para armar la oración correcta",
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer: targetSentence,
+        hint: wsPayload.spanishClue ?? "",
+        payload: wsPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word.trim() || rawTokens[0],
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: wsPayload.spanishClue ?? "",
+        difficulty: exerciseForm.difficulty,
+      }
+    } else {
+      const targetPhrase = exerciseForm.prTargetPhrase.trim()
+      if (!targetPhrase) {
+        setMessage({ text: "Pronunciation exercise requires a target phrase or word.", error: true })
+        setBusy(false)
+        return
+      }
+      const prPayload: PronunciationPayload = {
+        targetPhrase,
+        phonetic: exerciseForm.phonetic.trim() || undefined,
+        spanishMeaning: exerciseForm.spanishTranslation.trim() || undefined,
+        focusSound: exerciseForm.prFocusSound.trim() || undefined,
+        slowTipsEs: exerciseForm.prSlowTipsEs.trim() || undefined,
+      }
+      bodyPayload = {
+        exerciseType: "pronunciation",
+        prompt: exerciseForm.prompt.trim() || `Escuchá y pronunciá: "${targetPhrase}"`,
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer: targetPhrase,
+        hint: prPayload.slowTipsEs ?? "",
+        payload: prPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word.trim() || targetPhrase.split(" ")[0] || targetPhrase,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
     }
-    if (!isOpen && options.length < 2) {
-      setMessage({ text: "Please provide at least 2 options.", error: true })
-      setBusy(false)
-      return
-    }
-
-    const acceptableAnswers = exerciseForm.acceptableAnswersText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-
-    const payload = isOpen
-      ? {
-          exerciseType: "open_response" as const,
-          prompt: exerciseForm.prompt,
-          options: [],
-          correctAnswerIndex: 0,
-          expectedAnswer: exerciseForm.expectedAnswer.trim(),
-          acceptableAnswers,
-          hint: exerciseForm.hint.trim(),
-          explanation: exerciseForm.explanation,
-          word: exerciseForm.word,
-          difficulty: exerciseForm.difficulty,
-        }
-      : {
-          exerciseType: "multiple_choice" as const,
-          prompt: exerciseForm.prompt,
-          options,
-          correctAnswerIndex: Math.min(exerciseForm.correctAnswerIndex, options.length - 1),
-          expectedAnswer: options[Math.min(exerciseForm.correctAnswerIndex, options.length - 1)] ?? "",
-          explanation: exerciseForm.explanation,
-          word: exerciseForm.word,
-          difficulty: exerciseForm.difficulty,
-        }
 
     try {
       if (editingExercise) {
@@ -751,7 +969,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             id: editingExercise.id,
-            ...payload,
+            ...bodyPayload,
           }),
         })
         if (!res.ok) throw new Error("Failed to update exercise")
@@ -763,7 +981,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           body: JSON.stringify({
             topicSlug: selectedTopicSlug,
             level: exerciseLevel,
-            ...payload,
+            ...bodyPayload,
           }),
         })
         if (!res.ok) throw new Error("Failed to create exercise")
@@ -810,22 +1028,76 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           mode: aiMode,
           tier: aiTier,
           runQa: true,
+          previewOnly: previewBeforeSave,
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? "AI Generation failed")
       const qaText =
         data.qa && !data.qa.skipped && data.qa.checked > 0
-          ? ` · QA Decision-1: ${data.qa.passed}/${data.qa.checked} aprobados`
+          ? `QA Decision-1: ${data.qa.passed}/${data.qa.checked} aprobados`
           : ""
-      const modelText = data.modelUsed ? ` · Modelo: ${data.modelUsed}` : ""
-      setMessage({ text: `✓ ${data.count} ejercicios agregados${modelText}${qaText}` })
-      await fetchExercisesForTopic(selectedTopicSlug, exerciseLevel)
-      await refreshTopics()
+      const modelText = data.modelUsed ? `Modelo: ${data.modelUsed}` : ""
+
+      if (previewBeforeSave && Array.isArray(data.items)) {
+        setPreviewItems(
+          data.items.map((item: Omit<PreviewExerciseItem, "localId" | "selected">, idx: number) => ({
+            ...item,
+            localId: `preview_${Date.now()}_${idx}`,
+            selected: true,
+          })),
+        )
+        setPreviewMeta({ modelUsed: data.modelUsed, qaText })
+        setMessage({
+          text: `Vista previa lista: ${data.items.length} ejercicios generados${modelText ? ` · ${modelText}` : ""}${qaText ? ` · ${qaText}` : ""}. Revisá y guardá los que quieras.`,
+        })
+      } else {
+        setPreviewItems([])
+        setPreviewMeta(null)
+        setMessage({
+          text: `✓ ${data.count} ejercicios agregados${modelText ? ` · ${modelText}` : ""}${qaText ? ` · ${qaText}` : ""}`,
+        })
+        await fetchExercisesForTopic(selectedTopicSlug, exerciseLevel)
+        await refreshTopics()
+      }
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : "AI generation failed", error: true })
     } finally {
       setGeneratingAi(false)
+    }
+  }
+
+  async function saveSelectedPreviewItems() {
+    const selected = previewItems.filter((item) => item.selected)
+    if (selected.length === 0 || !selectedTopicSlug) return
+    setSavingPreview(true)
+    setMessage(null)
+    try {
+      const res = await fetch("/api/teacher/exercises", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          topicSlug: selectedTopicSlug,
+          level: exerciseLevel,
+          items: selected.map(({ localId: _id, selected: _sel, media: _m, ...rest }) => {
+            void _id
+            void _sel
+            void _m
+            return rest
+          }),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error ?? "No se pudieron guardar los ejercicios.")
+      setPreviewItems([])
+      setPreviewMeta(null)
+      setMessage({ text: `✓ ${data.count ?? selected.length} ejercicios guardados en el banco.` })
+      await fetchExercisesForTopic(selectedTopicSlug, exerciseLevel)
+      await refreshTopics()
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : "Error al guardar vista previa.", error: true })
+    } finally {
+      setSavingPreview(false)
     }
   }
 
@@ -1125,11 +1397,11 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                 </div>
               </div>
 
-              {/* Live Speaking Sessions (Gemini 3.8 Live + Decision 1) */}
+              {/* Live Speaking Sessions (Gemini 4 Live + Decision 1) */}
               <div className="flex flex-col gap-3">
                 <h3 className="text-lg font-semibold tracking-tight flex items-center gap-2">
                   <Mic size={18} className="text-primary" />
-                  Live Speaking Sessions (Gemini 3.8 Live + Decision 1)
+                  Live Speaking Sessions (Gemini 4 Live + Decision 1)
                 </h3>
                 {!studentDetail.speakingSessions || studentDetail.speakingSessions.length === 0 ? (
                   <p className="text-sm text-muted-foreground border border-dashed border-border p-4">
@@ -1875,21 +2147,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               <button
                 onClick={() => {
                   setEditingExercise(null)
-                  setExerciseForm({
-                    exerciseType: "multiple_choice",
-                    prompt: "",
-                    option0: "",
-                    option1: "",
-                    option2: "",
-                    option3: "",
-                    correctAnswerIndex: 0,
-                    expectedAnswer: "",
-                    acceptableAnswersText: "",
-                    hint: "",
-                    explanation: "",
-                    word: "",
-                    difficulty: "medium",
-                  })
+                  resetExerciseForm()
                   setCreatingExercise(true)
                 }}
                 className="button-secondary py-1.5 text-xs"
@@ -1898,14 +2156,19 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               </button>
               <select
                 value={aiMode}
-                onChange={(e) => setAiMode(e.target.value as "multiple_choice" | "open_response" | "mixed")}
-                className="input-field py-1 text-xs w-40"
+                onChange={(e) => setAiMode(e.target.value as ExerciseGenMode)}
+                className="input-field py-1 text-xs w-48"
                 disabled={generatingAi}
                 aria-label="Exercise generation format"
               >
+                <option value="interactive_mix">Mixto interactivo (Todos)</option>
                 <option value="mixed">Mixto (MC + Abierta)</option>
-                <option value="open_response">Respuesta abierta</option>
                 <option value="multiple_choice">Opción múltiple</option>
+                <option value="open_response">Respuesta abierta</option>
+                <option value="match_pairs">Match Pairs (Conectar)</option>
+                <option value="word_scramble">Ordenar oración</option>
+                <option value="flashcard">Flashcards</option>
+                <option value="pronunciation">Pronunciación</option>
               </select>
               <select
                 value={aiTier}
@@ -1928,6 +2191,15 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                 <option value={10}>10 Qs</option>
                 <option value={20}>20 Qs</option>
               </select>
+              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground px-2 py-1 border border-border rounded bg-card cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={previewBeforeSave}
+                  onChange={(e) => setPreviewBeforeSave(e.target.checked)}
+                  className="accent-primary"
+                />
+                Vista previa antes de guardar
+              </label>
               <button
                 onClick={generateWithAi}
                 disabled={generatingAi || !selectedTopicSlug}
@@ -1977,6 +2249,191 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             </label>
           </div>
 
+          {/* AI Preview Review Panel */}
+          {previewItems.length > 0 && (
+            <div className="border-2 border-primary/50 bg-card p-5 flex flex-col gap-4 rounded-lg shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <h3 className="text-base font-semibold flex items-center gap-2 text-primary">
+                    <Sparkles size={16} /> Vista previa editable ({previewItems.filter((i) => i.selected).length}/{previewItems.length} seleccionados)
+                  </h3>
+                  {(previewMeta?.modelUsed || previewMeta?.qaText) && (
+                    <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                      {[previewMeta.modelUsed, previewMeta.qaText].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewItems([])
+                      setPreviewMeta(null)
+                    }}
+                    disabled={savingPreview}
+                    className="button-secondary py-1.5 px-3 text-xs min-h-8"
+                  >
+                    Descartar vista previa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveSelectedPreviewItems()}
+                    disabled={savingPreview || previewItems.every((i) => !i.selected)}
+                    className="button-primary py-1.5 px-4 text-xs min-h-8"
+                  >
+                    {savingPreview
+                      ? "Guardando…"
+                      : `Guardar ${previewItems.filter((i) => i.selected).length} seleccionados en el banco`}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 max-h-[32rem] overflow-y-auto pr-1">
+                {previewItems.map((item, idx) => {
+                  const typeLabel = EXERCISE_TYPE_LABELS[item.exerciseType]?.shortEs ?? item.exerciseType
+                  return (
+                    <div
+                      key={item.localId}
+                      className={`border rounded p-4 flex flex-col gap-2.5 transition-opacity ${
+                        item.selected ? "border-border bg-background" : "border-border/50 bg-secondary/25 opacity-60"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={item.selected}
+                            onChange={(e) =>
+                              setPreviewItems((prev) =>
+                                prev.map((p) =>
+                                  p.localId === item.localId ? { ...p, selected: e.target.checked } : p,
+                                ),
+                              )
+                            }
+                            className="accent-primary"
+                          />
+                          <span>#{idx + 1}</span>
+                          <span className="tag text-[10px] font-mono text-primary border-primary/40">
+                            {typeLabel}
+                          </span>
+                        </label>
+                        {item.word && <span className="tag text-[10px] font-mono">{item.word}</span>}
+                      </div>
+
+                      <input
+                        type="text"
+                        value={item.prompt}
+                        onChange={(e) =>
+                          setPreviewItems((prev) =>
+                            prev.map((p) =>
+                              p.localId === item.localId ? { ...p, prompt: e.target.value } : p,
+                            ),
+                          )
+                        }
+                        className="input-field text-sm font-medium min-h-9 py-1"
+                        aria-label={`Preview prompt ${idx + 1}`}
+                      />
+
+                      {item.exerciseType === "multiple_choice" && item.options.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
+                          {item.options.map((opt, optIdx) => (
+                            <div
+                              key={optIdx}
+                              className={`p-1.5 border rounded ${
+                                optIdx === item.correctAnswerIndex
+                                  ? "border-primary bg-primary/10 text-primary font-semibold"
+                                  : "border-border bg-secondary/40 text-muted-foreground"
+                              }`}
+                            >
+                              {String.fromCharCode(65 + optIdx)}. {opt}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {item.exerciseType === "open_response" && (
+                        <input
+                          type="text"
+                          value={item.expectedAnswer ?? ""}
+                          onChange={(e) =>
+                            setPreviewItems((prev) =>
+                              prev.map((p) =>
+                                p.localId === item.localId ? { ...p, expectedAnswer: e.target.value } : p,
+                              ),
+                            )
+                          }
+                          className="input-field text-xs min-h-8 py-1 border-primary/40"
+                          placeholder="Respuesta esperada..."
+                        />
+                      )}
+
+                      {item.exerciseType === "match_pairs" &&
+                        item.payload &&
+                        "pairs" in item.payload &&
+                        Array.isArray(item.payload.pairs) && (
+                          <div className="grid sm:grid-cols-2 gap-1.5 text-xs">
+                            {item.payload.pairs.map((pair, pIdx) => (
+                              <div key={pIdx} className="flex items-center justify-between gap-2 rounded border border-border bg-secondary/30 px-2.5 py-1">
+                                <span className="font-medium">{pair.emoji ? `${pair.emoji} ` : ""}{pair.left}</span>
+                                <span className="text-muted-foreground">↔</span>
+                                <span className="text-primary font-medium">{pair.right}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                      {item.exerciseType === "word_scramble" &&
+                        item.payload &&
+                        "targetSentence" in item.payload && (
+                          <div className="text-xs bg-secondary/30 rounded border border-border p-2 flex flex-col gap-1">
+                            <div>
+                              <strong className="text-primary">Oración:</strong> {item.payload.targetSentence}
+                            </div>
+                            {item.payload.spanishClue && (
+                              <div className="text-muted-foreground">Pista: {item.payload.spanishClue}</div>
+                            )}
+                          </div>
+                        )}
+
+                      {item.exerciseType === "flashcard" &&
+                        item.payload &&
+                        "front" in item.payload && (
+                          <div className="text-xs bg-secondary/30 rounded border border-border p-2 grid sm:grid-cols-2 gap-2">
+                            <div><strong className="text-primary">Frente:</strong> {item.payload.front}</div>
+                            <div><strong className="text-primary">Dorso:</strong> {item.payload.back}</div>
+                          </div>
+                        )}
+
+                      {item.exerciseType === "pronunciation" &&
+                        item.payload &&
+                        "targetPhrase" in item.payload && (
+                          <div className="text-xs bg-secondary/30 rounded border border-border p-2 flex flex-wrap gap-3">
+                            <span><strong className="text-primary">Frase:</strong> {item.payload.targetPhrase}</span>
+                            {item.payload.phonetic && <span className="font-mono">{item.payload.phonetic}</span>}
+                            {item.payload.focusSound && <span className="text-muted-foreground">{item.payload.focusSound}</span>}
+                          </div>
+                        )}
+
+                      <input
+                        type="text"
+                        value={item.explanation}
+                        onChange={(e) =>
+                          setPreviewItems((prev) =>
+                            prev.map((p) =>
+                              p.localId === item.localId ? { ...p, explanation: e.target.value } : p,
+                            ),
+                          )
+                        }
+                        className="input-field text-xs min-h-8 py-1 text-muted-foreground"
+                        aria-label={`Preview explanation ${idx + 1}`}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Exercise Form Modal */}
           {(creatingExercise || editingExercise) && (
             <div className="modal-backdrop" role="presentation">
@@ -1997,44 +2454,56 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                 <form onSubmit={saveExercise} className="flex flex-col gap-4 mt-4">
                   <div className="flex flex-col gap-1 text-xs font-medium">
                     <span>Exercise Format</span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setExerciseForm({ ...exerciseForm, exerciseType: "multiple_choice" })}
-                        className={`p-2 border rounded text-xs font-semibold transition-colors ${
-                          exerciseForm.exerciseType === "multiple_choice"
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-secondary/40 text-muted-foreground"
-                        }`}
-                      >
-                        Opción múltiple
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setExerciseForm({ ...exerciseForm, exerciseType: "open_response" })}
-                        className={`p-2 border rounded text-xs font-semibold transition-colors ${
-                          exerciseForm.exerciseType === "open_response"
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-secondary/40 text-muted-foreground"
-                        }`}
-                      >
-                        Respuesta abierta (IA)
-                      </button>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: "multiple_choice", label: "Opción múltiple" },
+                          { id: "open_response", label: "Respuesta abierta" },
+                          { id: "match_pairs", label: "Conectar pares" },
+                          { id: "word_scramble", label: "Ordenar oración" },
+                          { id: "flashcard", label: "Flashcard" },
+                          { id: "pronunciation", label: "Pronunciación" },
+                        ] as const
+                      ).map((fmt) => (
+                        <button
+                          key={fmt.id}
+                          type="button"
+                          onClick={() => setExerciseForm({ ...exerciseForm, exerciseType: fmt.id })}
+                          className={`p-2 border rounded text-xs font-semibold transition-colors ${
+                            exerciseForm.exerciseType === fmt.id
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-secondary/40 text-muted-foreground"
+                          }`}
+                        >
+                          {fmt.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
                   <label className="flex flex-col gap-1 text-xs font-medium">
-                    {exerciseForm.exerciseType === "open_response"
-                      ? "Question Prompt (sentence, translation, or rewrite)"
-                      : "Question Prompt (use ______ for blanks)"}
+                    {exerciseForm.exerciseType === "multiple_choice"
+                      ? "Question Prompt (use ______ for blanks)"
+                      : "Prompt / Consigna"}
                     <input
                       type="text"
-                      required
+                      required={
+                        exerciseForm.exerciseType === "multiple_choice" ||
+                        exerciseForm.exerciseType === "open_response"
+                      }
                       value={exerciseForm.prompt}
                       onChange={(e) => setExerciseForm({ ...exerciseForm, prompt: e.target.value })}
                       placeholder={
                         exerciseForm.exerciseType === "open_response"
                           ? 'e.g. Report this: Mia said, "I am tired."'
+                          : exerciseForm.exerciseType === "match_pairs"
+                          ? "e.g. Conectá cada palabra en inglés con su traducción"
+                          : exerciseForm.exerciseType === "word_scramble"
+                          ? "e.g. Ordená las palabras para armar la oración"
+                          : exerciseForm.exerciseType === "flashcard"
+                          ? "e.g. Flashcard: Vocabulary item"
+                          : exerciseForm.exerciseType === "pronunciation"
+                          ? "e.g. Escuchá y pronunciá esta frase en voz alta"
                           : "e.g. She told me that she ______ the report earlier."
                       }
                       className="input-field text-sm"
@@ -2091,6 +2560,261 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                         </label>
                       </div>
                     </>
+                  ) : exerciseForm.exerciseType === "match_pairs" ? (
+                    <div className="flex flex-col gap-3 border border-border rounded p-3 bg-secondary/20">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold">Pares (4 a 6 recomendados)</span>
+                        <select
+                          value={exerciseForm.mpPairKind}
+                          onChange={(e) =>
+                            setExerciseForm({
+                              ...exerciseForm,
+                              mpPairKind: e.target.value as "en_es" | "grammar" | "sentence_halves",
+                            })
+                          }
+                          className="input-field text-xs w-44 min-h-8 py-1"
+                        >
+                          <option value="en_es">Inglés ↔ Español</option>
+                          <option value="grammar">Regla / Forma gramatical</option>
+                          <option value="sentence_halves">Mitades de oración</option>
+                        </select>
+                      </div>
+                      {exerciseForm.mpPairs.map((pair, pIdx) => (
+                        <div key={pair.id || pIdx} className="grid grid-cols-[3.5rem_1fr_1fr_auto] gap-2 items-center">
+                          <input
+                            type="text"
+                            value={pair.emoji ?? ""}
+                            onChange={(e) => {
+                              const next = [...exerciseForm.mpPairs]
+                              next[pIdx] = { ...next[pIdx], emoji: e.target.value }
+                              setExerciseForm({ ...exerciseForm, mpPairs: next })
+                            }}
+                            placeholder="🍎"
+                            className="input-field text-xs text-center min-h-9 py-1"
+                          />
+                          <input
+                            type="text"
+                            value={pair.left}
+                            onChange={(e) => {
+                              const next = [...exerciseForm.mpPairs]
+                              next[pIdx] = { ...next[pIdx], left: e.target.value }
+                              setExerciseForm({ ...exerciseForm, mpPairs: next })
+                            }}
+                            placeholder={`Left ${pIdx + 1}`}
+                            className="input-field text-xs min-h-9 py-1"
+                          />
+                          <input
+                            type="text"
+                            value={pair.right}
+                            onChange={(e) => {
+                              const next = [...exerciseForm.mpPairs]
+                              next[pIdx] = { ...next[pIdx], right: e.target.value }
+                              setExerciseForm({ ...exerciseForm, mpPairs: next })
+                            }}
+                            placeholder={`Right ${pIdx + 1}`}
+                            className="input-field text-xs min-h-9 py-1"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExerciseForm({
+                                ...exerciseForm,
+                                mpPairs: exerciseForm.mpPairs.filter((_, i) => i !== pIdx),
+                              })
+                            }
+                            disabled={exerciseForm.mpPairs.length <= 2}
+                            className="icon-button size-8 text-destructive disabled:opacity-30"
+                            title="Remove pair"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+                      {exerciseForm.mpPairs.length < 6 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExerciseForm({
+                              ...exerciseForm,
+                              mpPairs: [
+                                ...exerciseForm.mpPairs,
+                                { id: `pair_${Date.now()}`, left: "", right: "", emoji: "" },
+                              ],
+                            })
+                          }
+                          className="button-secondary self-start py-1 px-2.5 text-xs min-h-8"
+                        >
+                          <Plus size={13} /> Añadir par
+                        </button>
+                      )}
+                    </div>
+                  ) : exerciseForm.exerciseType === "word_scramble" ? (
+                    <div className="flex flex-col gap-3">
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Oración objetivo completa (en inglés)
+                        <input
+                          type="text"
+                          required
+                          value={exerciseForm.wsTargetSentence}
+                          onChange={(e) =>
+                            setExerciseForm({ ...exerciseForm, wsTargetSentence: e.target.value })
+                          }
+                          placeholder="e.g. She is playing football now."
+                          className="input-field text-sm border-primary/50"
+                        />
+                      </label>
+                      {exerciseForm.wsTargetSentence.trim() && (
+                        <div className="flex flex-wrap gap-1.5 rounded border border-border bg-secondary/30 p-2.5">
+                          <span className="text-[11px] font-mono text-muted-foreground mr-1">Fichas:</span>
+                          {splitSentenceToScrambleTokens(exerciseForm.wsTargetSentence).map((tok, tIdx) => (
+                            <span key={tIdx} className="tag text-xs">
+                              {tok}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Pista / Traducción al español
+                        <input
+                          type="text"
+                          value={exerciseForm.wsSpanishClue}
+                          onChange={(e) =>
+                            setExerciseForm({ ...exerciseForm, wsSpanishClue: e.target.value })
+                          }
+                          placeholder="e.g. Ella está jugando al fútbol ahora."
+                          className="input-field text-sm"
+                        />
+                      </label>
+                    </div>
+                  ) : exerciseForm.exerciseType === "flashcard" ? (
+                    <div className="flex flex-col gap-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Frente (Inglés)
+                          <input
+                            type="text"
+                            required
+                            value={exerciseForm.fcFront}
+                            onChange={(e) => setExerciseForm({ ...exerciseForm, fcFront: e.target.value })}
+                            placeholder="e.g. Apple"
+                            className="input-field text-sm border-primary/50"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Dorso (Español)
+                          <input
+                            type="text"
+                            required
+                            value={exerciseForm.fcBack}
+                            onChange={(e) => setExerciseForm({ ...exerciseForm, fcBack: e.target.value })}
+                            placeholder="e.g. Manzana"
+                            className="input-field text-sm"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Ejemplo en inglés (opcional)
+                          <input
+                            type="text"
+                            value={exerciseForm.fcExampleEn}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, fcExampleEn: e.target.value })
+                            }
+                            placeholder="I eat an apple every day."
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Ejemplo en español (opcional)
+                          <input
+                            type="text"
+                            value={exerciseForm.fcExampleEs}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, fcExampleEs: e.target.value })
+                            }
+                            placeholder="Como una manzana todos los días."
+                            className="input-field text-xs"
+                          />
+                        </label>
+                      </div>
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Fonética IPA (opcional)
+                        <input
+                          type="text"
+                          value={exerciseForm.phonetic}
+                          onChange={(e) => setExerciseForm({ ...exerciseForm, phonetic: e.target.value })}
+                          placeholder="/ˈæp.əl/"
+                          className="input-field text-xs font-mono"
+                        />
+                      </label>
+                    </div>
+                  ) : exerciseForm.exerciseType === "pronunciation" ? (
+                    <div className="flex flex-col gap-3">
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Palabra o frase objetivo (en inglés)
+                        <input
+                          type="text"
+                          required
+                          value={exerciseForm.prTargetPhrase}
+                          onChange={(e) =>
+                            setExerciseForm({ ...exerciseForm, prTargetPhrase: e.target.value })
+                          }
+                          placeholder="e.g. Think about three things"
+                          className="input-field text-sm border-primary/50"
+                        />
+                      </label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Fonética IPA
+                          <input
+                            type="text"
+                            value={exerciseForm.phonetic}
+                            onChange={(e) => setExerciseForm({ ...exerciseForm, phonetic: e.target.value })}
+                            placeholder="/θɪŋk əˈbaʊt θriː θɪŋz/"
+                            className="input-field text-xs font-mono"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Significado en español
+                          <input
+                            type="text"
+                            value={exerciseForm.spanishTranslation}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, spanishTranslation: e.target.value })
+                            }
+                            placeholder="Pensá en tres cosas"
+                            className="input-field text-xs"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Sonido foco
+                          <input
+                            type="text"
+                            value={exerciseForm.prFocusSound}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, prFocusSound: e.target.value })
+                            }
+                            placeholder="Sonido /θ/ (th suave)"
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Tip práctico en español
+                          <input
+                            type="text"
+                            value={exerciseForm.prSlowTipsEs}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, prSlowTipsEs: e.target.value })
+                            }
+                            placeholder="Colocá la punta de la lengua entre los dientes."
+                            className="input-field text-xs"
+                          />
+                        </label>
+                      </div>
+                    </div>
                   ) : (
                     <>
                       <div className="grid grid-cols-2 gap-3">
@@ -2252,7 +2976,10 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             ) : (
               <div className="flex flex-col divide-y divide-border border border-border bg-card">
                 {exercisesList.map((ex, i) => {
-                  const isOpen = ex.exerciseType === "open_response" || !ex.options?.length
+                  const exType: ExerciseType =
+                    ex.exerciseType ??
+                    (ex.options && ex.options.length > 0 ? "multiple_choice" : "open_response")
+                  const typeMeta = EXERCISE_TYPE_LABELS[exType]
                   return (
                     <div key={ex.id} className="p-5 flex flex-col gap-3">
                       <div className="flex items-center justify-between">
@@ -2262,10 +2989,10 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           </span>
                           <span
                             className={`tag text-[10px] uppercase font-mono ${
-                              isOpen ? "text-primary border-primary/40" : ""
+                              exType !== "multiple_choice" ? "text-primary border-primary/40" : ""
                             }`}
                           >
-                            {isOpen ? "ABIERTA" : "OPCIÓN MÚLTIPLE"}
+                            {typeMeta.shortEs}
                           </span>
                           {ex.word && <AudioWordBadge word={ex.word} />}
                           <span className="tag text-[10px] uppercase font-mono">{ex.createdBy}</span>
@@ -2285,8 +3012,12 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           <button
                             onClick={() => {
                               setEditingExercise(ex)
+                              const mp = exType === "match_pairs" ? (ex.payload as MatchPairsPayload | null) : null
+                              const ws = exType === "word_scramble" ? (ex.payload as WordScramblePayload | null) : null
+                              const fc = exType === "flashcard" ? (ex.payload as FlashcardPayload | null) : null
+                              const pr = exType === "pronunciation" ? (ex.payload as PronunciationPayload | null) : null
                               setExerciseForm({
-                                exerciseType: isOpen ? "open_response" : "multiple_choice",
+                                exerciseType: exType,
                                 prompt: ex.prompt,
                                 option0: ex.options?.[0] ?? "",
                                 option1: ex.options?.[1] ?? "",
@@ -2300,7 +3031,28 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                                 hint: ex.hint ?? "",
                                 explanation: ex.explanation ?? "",
                                 word: ex.word ?? "",
+                                phonetic: ex.phonetic ?? fc?.phonetic ?? pr?.phonetic ?? "",
+                                spanishTranslation: ex.spanishTranslation ?? pr?.spanishMeaning ?? "",
                                 difficulty: ex.difficulty ?? "medium",
+                                fcFront: fc?.front ?? ex.word ?? "",
+                                fcBack: fc?.back ?? ex.spanishTranslation ?? "",
+                                fcExampleEn: fc?.exampleEn ?? "",
+                                fcExampleEs: fc?.exampleEs ?? "",
+                                mpPairKind: mp?.pairKind ?? "en_es",
+                                mpPairs:
+                                  mp?.pairs && mp.pairs.length >= 2
+                                    ? mp.pairs.map((p, idx) => ({ ...p, id: p.id || `pair_${idx + 1}` }))
+                                    : [
+                                        { id: "pair_1", left: "", right: "", emoji: "" },
+                                        { id: "pair_2", left: "", right: "", emoji: "" },
+                                        { id: "pair_3", left: "", right: "", emoji: "" },
+                                        { id: "pair_4", left: "", right: "", emoji: "" },
+                                      ],
+                                wsTargetSentence: ws?.targetSentence ?? ex.expectedAnswer ?? "",
+                                wsSpanishClue: ws?.spanishClue ?? ex.spanishTranslation ?? "",
+                                prTargetPhrase: pr?.targetPhrase ?? ex.expectedAnswer ?? "",
+                                prFocusSound: pr?.focusSound ?? "",
+                                prSlowTipsEs: pr?.slowTipsEs ?? ex.hint ?? "",
                               })
                             }}
                             className="icon-button size-8"
@@ -2336,7 +3088,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                         )}
                       </div>
 
-                      {isOpen ? (
+                      {exType === "open_response" ? (
                         <div className="flex flex-col gap-2 rounded border border-primary/25 bg-primary/5 p-3 text-xs">
                           <div>
                             <strong className="text-primary">Expected Answer:</strong>{" "}
@@ -2351,6 +3103,73 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                             <div className="text-muted-foreground">
                               <strong>Hint:</strong> {ex.hint}
                             </div>
+                          )}
+                        </div>
+                      ) : exType === "match_pairs" && ex.payload && "pairs" in ex.payload ? (
+                        <div className="grid sm:grid-cols-2 gap-2 text-xs">
+                          {(ex.payload as MatchPairsPayload).pairs.map((pair, pIdx) => (
+                            <div
+                              key={pair.id || pIdx}
+                              className="flex items-center justify-between gap-2 rounded border border-primary/25 bg-primary/5 px-3 py-2"
+                            >
+                              <span className="font-medium text-foreground">
+                                {pair.emoji ? `${pair.emoji} ` : ""}
+                                {pair.left}
+                              </span>
+                              <span className="text-muted-foreground">↔</span>
+                              <span className="font-semibold text-primary">{pair.right}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : exType === "word_scramble" && ex.payload && "targetSentence" in ex.payload ? (
+                        <div className="flex flex-col gap-2 rounded border border-primary/25 bg-primary/5 p-3 text-xs">
+                          <div>
+                            <strong className="text-primary">Target Sentence:</strong>{" "}
+                            <span className="font-medium text-foreground">
+                              {(ex.payload as WordScramblePayload).targetSentence}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(ex.payload as WordScramblePayload).tokens.map((tok, tIdx) => (
+                              <span key={tIdx} className="tag text-[10px]">
+                                {tok}
+                              </span>
+                            ))}
+                          </div>
+                          {(ex.payload as WordScramblePayload).spanishClue && (
+                            <div className="text-muted-foreground">
+                              <strong>Clue:</strong> {(ex.payload as WordScramblePayload).spanishClue}
+                            </div>
+                          )}
+                        </div>
+                      ) : exType === "flashcard" && ex.payload && "front" in ex.payload ? (
+                        <div className="grid sm:grid-cols-2 gap-2 rounded border border-primary/25 bg-primary/5 p-3 text-xs">
+                          <div>
+                            <strong className="text-primary">Front:</strong>{" "}
+                            <span className="font-semibold text-foreground">
+                              {(ex.payload as FlashcardPayload).front}
+                            </span>
+                          </div>
+                          <div>
+                            <strong className="text-primary">Back:</strong>{" "}
+                            <span className="text-foreground">{(ex.payload as FlashcardPayload).back}</span>
+                          </div>
+                        </div>
+                      ) : exType === "pronunciation" && ex.payload && "targetPhrase" in ex.payload ? (
+                        <div className="flex flex-wrap items-center gap-3 rounded border border-primary/25 bg-primary/5 p-3 text-xs">
+                          <AudioWordBadge
+                            word={(ex.payload as PronunciationPayload).targetPhrase}
+                            phonetic={(ex.payload as PronunciationPayload).phonetic}
+                          />
+                          {(ex.payload as PronunciationPayload).focusSound && (
+                            <span className="tag text-[10px]">
+                              {(ex.payload as PronunciationPayload).focusSound}
+                            </span>
+                          )}
+                          {(ex.payload as PronunciationPayload).spanishMeaning && (
+                            <span className="text-muted-foreground">
+                              {(ex.payload as PronunciationPayload).spanishMeaning}
+                            </span>
                           )}
                         </div>
                       ) : (

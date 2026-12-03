@@ -10,12 +10,20 @@ import { findTopic } from "@/lib/topics"
 export async function POST(request: Request) {
   const user = await getSessionUser().catch(() => null)
 
-  let body: { level?: string; topicSlug?: string; practiceMode?: string }
+  let body: { level?: string; topicSlug?: string; practiceMode?: string; sessionSize?: number; kidsMode?: boolean }
   try {
     body = await request.json()
   } catch {
     return jsonError("Invalid JSON body.", 400)
   }
+
+  const kidsMode = body.kidsMode === true
+  const requestedSize =
+    typeof body.sessionSize === "number" && Number.isFinite(body.sessionSize)
+      ? Math.min(15, Math.max(3, Math.round(body.sessionSize)))
+      : kidsMode
+      ? 5
+      : SESSION_SIZE
 
   const isPausedStudent = user?.role === "student" && user.status === "paused"
   const requestedMode = body.practiceMode
@@ -50,7 +58,10 @@ export async function POST(request: Request) {
   if (!topic) return jsonError(`No practice topic is available for ${level} yet.`, 404)
 
   try {
-    const exercises = await getOrCreateSessionQuestions(level, topic, practiceMode)
+    const exercises = await getOrCreateSessionQuestions(level, topic, practiceMode, {
+      sessionSize: requestedSize,
+      kidsMode,
+    })
     if (exercises.length === 0) {
       return jsonError("Could not prepare exercises for this topic. Try again.", 502)
     }
@@ -76,7 +87,7 @@ export async function POST(request: Request) {
     return Response.json({
       roundId,
       exercises,
-      requestedSize: SESSION_SIZE,
+      requestedSize,
       topic: { slug: topic.slug, title: topic.title },
     })
   } catch (error) {

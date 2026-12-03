@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Edit3,
   ImageIcon,
+  Layers,
   Lightbulb,
   Loader2,
   Lock,
@@ -28,7 +29,9 @@ type TopicTheoryProps = {
   level: CefrLevel
   topic: TopicDef
   onStartPractice: () => void
+  onStartFlashcards?: () => void
   onStartLivePractice?: () => void
+  onStartPronunciationPractice?: () => void
   canUseAi?: boolean
   aiLockedReason?: "guest" | "paused"
   onBack: () => void
@@ -42,7 +45,9 @@ export function TopicTheory({
   level,
   topic,
   onStartPractice,
+  onStartFlashcards,
   onStartLivePractice,
+  onStartPronunciationPractice,
   canUseAi = false,
   aiLockedReason = "guest",
   onBack,
@@ -657,17 +662,41 @@ export function TopicTheory({
               <ArrowLeft size={16} /> All {levelLabel(level)} Topics
             </button>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-              {canUseAi && onStartLivePractice ? (
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 w-full sm:w-auto">
+              {onStartFlashcards && (
                 <button
                   type="button"
-                  onClick={onStartLivePractice}
+                  onClick={onStartFlashcards}
                   disabled={starting}
-                  className="button-secondary w-full sm:w-auto py-3 px-5 text-sm font-semibold border-primary/50 text-primary hover:bg-primary/10"
+                  className="button-secondary w-full sm:w-auto py-3 px-4 text-sm font-semibold"
                 >
-                  <Mic size={17} />
-                  Práctica oral en vivo
+                  <Layers size={16} className="text-primary" />
+                  Flashcards del tema
                 </button>
+              )}
+              {canUseAi && onStartLivePractice ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={onStartLivePractice}
+                    disabled={starting}
+                    className="button-secondary w-full sm:w-auto py-3 px-4 text-sm font-semibold border-primary/50 text-primary hover:bg-primary/10"
+                  >
+                    <Mic size={16} />
+                    Práctica oral en vivo
+                  </button>
+                  {onStartPronunciationPractice && (
+                    <button
+                      type="button"
+                      onClick={onStartPronunciationPractice}
+                      disabled={starting}
+                      className="button-secondary w-full sm:w-auto py-3 px-4 text-sm font-semibold"
+                    >
+                      <Volume2 size={16} className="text-primary" />
+                      Pronunciación
+                    </button>
+                  )}
+                </>
               ) : aiLockedReason === "paused" ? (
                 <span
                   className="button-secondary w-full sm:w-auto py-3 px-4 text-xs font-medium text-amber-800 border-amber-500/40 bg-amber-50 cursor-default"
