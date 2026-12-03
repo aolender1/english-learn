@@ -209,6 +209,10 @@ export type FlashcardDeckItem = {
   id: string
   front: string
   back: string
+  category?: string
+  highlight?: string
+  ruleTip?: string
+  isBlankRecall?: boolean
   phonetic?: string
   exampleEn?: string
   exampleEs?: string
@@ -226,8 +230,45 @@ export type FlashcardSourceExercise = {
   word?: string | null
   phonetic?: string | null
   spanishTranslation?: string | null
+  explanation?: string | null
   payload?: unknown
   media?: QuestionMedia | null
+}
+
+const GENERIC_PLACEHOLDER_PATTERNS = [
+  /^practise\s+.+\s+(in real-world contexts|with everyday english)\.?$/i,
+  /ejemplo contextualizado según el nivel/i,
+  /con oraciones sencillas y claras en español/i,
+  /^core linguistic structure$/i,
+  /^use appropriate sentence structures/i,
+  /^aprende la estructura básica/i,
+]
+
+const GENERIC_STOP_KEYWORDS = new Set([
+  "grammar",
+  "practice",
+  "sentence",
+  "context",
+  "accuracy",
+  "english",
+  "learn",
+  "words",
+  "easy",
+])
+
+function isGenericPlaceholderText(text?: string | null): boolean {
+  const clean = (text ?? "").trim()
+  if (!clean) return true
+  return GENERIC_PLACEHOLDER_PATTERNS.some((re) => re.test(clean))
+}
+
+function stripExerciseMetaPrefix(prompt: string): string {
+  return prompt
+    .replace(
+      /^(?:complete|fill|choose|rewrite|traduc[íi]|report)\b[^:.]{0,90}[:.]\s*/i,
+      "",
+    )
+    .trim()
 }
 
 export function buildAutoFlashcards(params: {
@@ -242,6 +283,7 @@ export function buildAutoFlashcards(params: {
   const pushCard = (item: FlashcardDeckItem) => {
     const key = item.front.toLowerCase().replace(/\s+/g, " ").trim()
     if (!key || seen.has(key) || cards.length >= maxCards) return
+    if (isGenericPlaceholderText(item.front) || isGenericPlaceholderText(item.back)) return
     seen.add(key)
     cards.push(item)
   }
@@ -259,73 +301,208 @@ export function buildAutoFlashcards(params: {
     if (!payload) continue
     pushCard({
       id: ex.id,
+      category: payload.category || "Flashcard del tema",
       front: payload.front,
       back: payload.back,
       phonetic: payload.phonetic,
       exampleEn: payload.exampleEn,
       exampleEs: payload.exampleEs,
-      media: ex.media ?? findNotoMatchForExercise(payload.exampleEn || payload.front, payload.front, payload.front),
+      ruleTip: ex.explanation?.trim() || undefined,
+      media:
+        ex.media ??
+        findNotoMatchForExercise(payload.exampleEn || payload.front, payload.front, payload.front),
       source: "bank",
     })
   }
 
-  // 2. Topic theory examples
-  for (let i = 0; i < (params.theory?.examples ?? []).length; i++) {
-    const ex = params.theory!.examples![i]
-    if (!ex?.en?.trim() || !ex?.es?.trim()) continue
+  // 2. Non-placeholder topic theory formulas (Concept / Rule cards)
+  const validExamples = (params.theory?.examples ?? []).filter(
+    (ex) =>
+      ex?.en?.trim() &&
+      ex?.es?.trim() &&
+      !isGenericPlaceholderText(ex.en) &&
+      !isGenericPlaceholderText(ex.es),
+  )
+
+  for (let i = 0; i < (params.theory?.formula ?? []).length; i++) {
+    const formula = params.theory!.formula![i]
+    if (!formula?.label?.trim() || !formula?.text?.trim()) continue
+    if (isGenericPlaceholderText(formula.label) || isGenericPlaceholderText(formula.text)) continue
+    const matchingEx = validExamples[i]
+    pushCard({
+      id: `theory-formula-${i}`,
+      category: "Regla clave",
+      front: formula.label.trim(),
+      back: formula.text.trim(),
+      exampleEn: matchingEx?.en?.trim(),
+      exampleEs: matchingEx?.es?.trim(),
+      source: "theory",
+    })
+  }
+
+  // 3. Non-placeholder topic theory examples
+  for (let i = 0; i < validExamples.length; i++) {
+    const ex = validExamples[i]
     pushCard({
       id: `theory-ex-${i}`,
+      category: "Ejemplo clave",
       front: ex.en.trim(),
       back: ex.es.trim(),
-      exampleEs: ex.tip?.trim() || undefined,
+      ruleTip: ex.tip?.trim() || undefined,
       media: findNotoMatchForExercise(ex.en, ex.en, ex.en),
       source: "theory",
     })
   }
 
-  // 3. Exercises that have a word + Spanish translation
+  // 4. Individual pairs from DB match_pairs exercises
   for (const ex of params.exercises) {
-    if (ex.exerciseType === "flashcard") continue
-    const word = ex.word?.trim()
-    const es = ex.spanishTranslation?.trim()
-    if (!word || !es) continue
-    const completedPrompt =
-      ex.prompt.includes("______") && (ex.expectedAnswer || ex.options?.[ex.correctAnswerIndex])
-        ? ex.prompt.replace(/_{2,}/g, (ex.expectedAnswer || ex.options[ex.correctAnswerIndex] || word).trim())
-        : ex.prompt.trim()
-    pushCard({
-      id: `ex-word-${ex.id}`,
-      front: word,
-      back: es,
-      phonetic: ex.phonetic?.trim() || undefined,
-      exampleEn: completedPrompt.length <= 120 ? completedPrompt : undefined,
-      media: ex.media ?? findNotoMatchForExercise(completedPrompt, word, word),
-      source: "exercise",
-    })
+    if (ex.exerciseType !== "match_pairs") continue
+    const payload = normalizeExercisePayload("match_pairs", ex.payload) as MatchPairsPayload | null
+    if (!payload) continue
+    for (const pair of payload.pairs) {
+      pushCard({
+        id: `mp-${ex.id}-${pair.id}`,
+        category: "Concepto clave",
+        front: pair.left,
+        back: pair.right,
+        ruleTip: ex.explanation?.trim() || undefined,
+        media: findNotoMatchForExercise(pair.left, pair.left, pair.left),
+        source: "exercise",
+      })
+    }
   }
 
-  // 4. Key words from topic theory (match against exercise translations or fallback cleanly)
-  for (const kw of params.theory?.keyWords ?? []) {
-    const clean = kw.trim()
-    if (!clean) continue
-    const matchedEx = params.exercises.find(
-      (ex) => ex.word?.trim().toLowerCase() === clean.toLowerCase() && ex.spanishTranslation?.trim(),
-    )
-    const matchingExample = (params.theory?.examples ?? []).find((ex) =>
-      ex.en.toLowerCase().includes(clean.toLowerCase()),
-    )
-    pushCard({
-      id: `kw-${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-      front: clean,
-      back:
-        matchedEx?.spanishTranslation?.trim() ||
-        (matchingExample ? `Ejemplo: ${matchingExample.es}` : `Palabra clave del tema ("${clean}")`),
-      phonetic: matchedEx?.phonetic?.trim() || undefined,
-      exampleEn: matchingExample?.en,
-      exampleEs: matchingExample?.es,
-      media: matchedEx?.media ?? findNotoMatchForExercise(clean, clean, clean),
-      source: "theory",
-    })
+  // 5. DB pronunciation & word_scramble exercises
+  for (const ex of params.exercises) {
+    if (ex.exerciseType === "pronunciation") {
+      const payload = normalizeExercisePayload("pronunciation", ex.payload, {
+        prompt: ex.prompt,
+        expectedAnswer: ex.expectedAnswer,
+        word: ex.word,
+        phonetic: ex.phonetic,
+        spanishTranslation: ex.spanishTranslation,
+      }) as PronunciationPayload | null
+      if (!payload || !payload.spanishMeaning) continue
+      pushCard({
+        id: `pron-${ex.id}`,
+        category: "Pronunciación",
+        front: payload.targetPhrase,
+        back: payload.spanishMeaning,
+        phonetic: payload.phonetic,
+        ruleTip: payload.slowTipsEs || payload.focusSound || ex.explanation?.trim() || undefined,
+        media: ex.media ?? findNotoMatchForExercise(payload.targetPhrase, payload.targetPhrase, payload.targetPhrase),
+        source: "exercise",
+      })
+    } else if (ex.exerciseType === "word_scramble") {
+      const payload = normalizeExercisePayload("word_scramble", ex.payload, {
+        prompt: ex.prompt,
+        expectedAnswer: ex.expectedAnswer,
+        spanishTranslation: ex.spanishTranslation,
+      }) as WordScramblePayload | null
+      if (!payload || !payload.spanishClue) continue
+      pushCard({
+        id: `ws-${ex.id}`,
+        category: "Estructura",
+        front: payload.targetSentence,
+        back: payload.spanishClue,
+        ruleTip: ex.explanation?.trim() || undefined,
+        media: ex.media ?? findNotoMatchForExercise(payload.targetSentence, ex.word, payload.targetSentence),
+        source: "exercise",
+      })
+    }
+  }
+
+  // 6. Clean pedagogical cards from DB multiple_choice and open_response exercises
+  for (const ex of params.exercises) {
+    if (ex.exerciseType !== "multiple_choice" && ex.exerciseType !== "open_response") continue
+
+    const canonicalAnswer = (
+      ex.expectedAnswer?.trim() ||
+      ex.options?.[ex.correctAnswerIndex] ||
+      ""
+    ).trim()
+    const cleanedPrompt = stripExerciseMetaPrefix(ex.prompt)
+    if (!cleanedPrompt) continue
+
+    const hasBlank = /_{2,}/.test(cleanedPrompt)
+    const completedSentence = hasBlank
+      ? canonicalAnswer
+        ? cleanedPrompt.replace(/_{2,}(\s*\([^)]*\))?/g, canonicalAnswer).replace(/\s+/g, " ").trim()
+        : ""
+      : cleanedPrompt
+
+    const spanish = ex.spanishTranslation?.trim() || ""
+    const word = ex.word?.trim() || ""
+    const explanation = ex.explanation?.trim() || undefined
+
+    if (hasBlank && canonicalAnswer) {
+      pushCard({
+        id: `ex-recall-${ex.id}`,
+        category: "Práctica rápida",
+        isBlankRecall: true,
+        front: cleanedPrompt,
+        back: canonicalAnswer,
+        exampleEn: completedSentence || undefined,
+        exampleEs: spanish && spanish.split(/\s+/).length >= 3 ? spanish : undefined,
+        phonetic: ex.phonetic?.trim() || undefined,
+        ruleTip: explanation,
+        media: ex.media ?? findNotoMatchForExercise(completedSentence || cleanedPrompt, word, canonicalAnswer),
+        source: "exercise",
+      })
+    } else if (completedSentence && spanish) {
+      const targetFront = completedSentence.length <= 160 ? completedSentence : word
+      if (!targetFront) continue
+      pushCard({
+        id: `ex-sent-${ex.id}`,
+        category: "Oración modelo",
+        front: targetFront,
+        highlight: word && word.toLowerCase() !== targetFront.toLowerCase() ? word : undefined,
+        back: spanish,
+        phonetic: ex.phonetic?.trim() || undefined,
+        ruleTip: explanation,
+        media: ex.media ?? findNotoMatchForExercise(completedSentence, word, canonicalAnswer),
+        source: "exercise",
+      })
+    } else if (word && spanish) {
+      pushCard({
+        id: `ex-word-${ex.id}`,
+        category: "Vocabulario",
+        front: word,
+        back: spanish,
+        exampleEn: completedSentence && completedSentence.length <= 140 ? completedSentence : undefined,
+        phonetic: ex.phonetic?.trim() || undefined,
+        ruleTip: explanation,
+        media: ex.media ?? findNotoMatchForExercise(completedSentence || word, word, word),
+        source: "exercise",
+      })
+    }
+  }
+
+  // 7. Only if total cards < 8, add non-stop theory keywords that have a real translation or example
+  if (cards.length < 8) {
+    for (const kw of params.theory?.keyWords ?? []) {
+      const clean = kw.trim()
+      if (!clean || GENERIC_STOP_KEYWORDS.has(clean.toLowerCase())) continue
+      const matchedEx = params.exercises.find(
+        (ex) => ex.word?.trim().toLowerCase() === clean.toLowerCase() && ex.spanishTranslation?.trim(),
+      )
+      const matchingExample = validExamples.find((ex) =>
+        ex.en.toLowerCase().includes(clean.toLowerCase()),
+      )
+      if (!matchedEx?.spanishTranslation?.trim() && !matchingExample) continue
+      pushCard({
+        id: `kw-${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+        category: "Palabra clave",
+        front: clean,
+        back: matchedEx?.spanishTranslation?.trim() || matchingExample!.es.trim(),
+        phonetic: matchedEx?.phonetic?.trim() || undefined,
+        exampleEn: matchingExample?.en.trim(),
+        exampleEs: matchingExample?.es.trim(),
+        ruleTip: matchingExample?.tip?.trim() || undefined,
+        media: matchedEx?.media ?? findNotoMatchForExercise(clean, clean, clean),
+        source: "theory",
+      })
+    }
   }
 
   return cards

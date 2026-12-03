@@ -240,28 +240,37 @@ export function FlashcardDeck({
               : "rounded-xl border border-border bg-card p-6 md:p-8 shadow-sm flex flex-col gap-6"
           }
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="tag text-[10px] font-mono">
-              {flipped ? "DORSO · SIGNIFICADO" : "FRENTE · INGLÉS"}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => speakWithRate(current.front, false)}
-                className="button-secondary py-1.5 px-3 text-xs min-h-8"
-                title="Escuchar pronunciación normal"
-              >
-                <Volume2 size={14} className="text-primary" /> Escuchar
-              </button>
-              <button
-                type="button"
-                onClick={() => speakWithRate(current.front, true)}
-                className="button-secondary py-1.5 px-3 text-xs min-h-8"
-                title="Escuchar más lento"
-              >
-                🐢 Lento
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="tag text-[10px] font-mono">
+                {flipped ? "DORSO · RESPUESTA" : "FRENTE"}
+              </span>
+              {current.category && (
+                <span className="tag text-[10px] font-mono text-primary border-primary/40">
+                  {current.category}
+                </span>
+              )}
             </div>
+            {(!current.isBlankRecall || flipped) && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => speakWithRate(current.exampleEn || current.front, false)}
+                  className="button-secondary py-1.5 px-3 text-xs min-h-8"
+                  title="Escuchar pronunciación normal"
+                >
+                  <Volume2 size={14} className="text-primary" /> Escuchar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => speakWithRate(current.exampleEn || current.front, true)}
+                  className="button-secondary py-1.5 px-3 text-xs min-h-8"
+                  title="Escuchar más lento"
+                >
+                  🐢 Lento
+                </button>
+              </div>
+            )}
           </div>
 
           <div
@@ -293,33 +302,65 @@ export function FlashcardDeck({
 
             {!flipped ? (
               <>
-                <p className={isKids ? "font-kids text-3xl md:text-4xl font-bold text-slate-900" : "font-serif text-3xl md:text-4xl font-semibold text-foreground"}>
+                <p
+                  className={
+                    isKids
+                      ? "font-kids text-2xl md:text-3xl font-bold text-slate-900 max-w-xl leading-snug"
+                      : "font-serif text-2xl md:text-3xl font-semibold text-foreground max-w-xl leading-snug"
+                  }
+                >
                   {current.front}
                 </p>
-                {current.phonetic && (
+                {current.highlight && (
+                  <span className="tag text-xs font-mono text-primary border-primary/40">
+                    Foco: {current.highlight}
+                  </span>
+                )}
+                {current.phonetic && !current.isBlankRecall && (
                   <span className="font-mono text-sm text-muted-foreground">
                     /{current.phonetic.replace(/^\/|\/$/g, "")}/
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5 text-xs text-primary font-medium mt-2">
-                  <Eye size={14} /> Tocá la tarjeta para ver la traducción y ejemplo
+                  <Eye size={14} />{" "}
+                  {current.isBlankRecall
+                    ? "Pensá la respuesta y tocá la tarjeta para comprobar"
+                    : "Tocá la tarjeta para ver la explicación y ejemplo"}
                 </span>
               </>
             ) : (
               <>
-                <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground max-w-xl">
                   {current.front}
                 </p>
-                <p className={isKids ? "font-kids text-2xl md:text-3xl font-bold text-emerald-700" : "font-serif text-2xl md:text-3xl font-semibold text-primary"}>
+                <p
+                  className={
+                    isKids
+                      ? "font-kids text-2xl md:text-3xl font-bold text-emerald-700 max-w-xl"
+                      : "font-serif text-2xl md:text-3xl font-semibold text-primary max-w-xl"
+                  }
+                >
                   {current.back}
                 </p>
-                {current.exampleEn && (
-                  <div className="mt-2 rounded-lg border border-border bg-card/80 px-4 py-3 text-sm max-w-lg">
-                    <p className="font-medium text-foreground">&ldquo;{current.exampleEn}&rdquo;</p>
-                    {current.exampleEs && (
+                {current.phonetic && (
+                  <span className="font-mono text-xs text-muted-foreground">
+                    /{current.phonetic.replace(/^\/|\/$/g, "")}/
+                  </span>
+                )}
+                {(current.exampleEn || current.exampleEs) && (
+                  <div className="mt-1 rounded-lg border border-border bg-card/90 px-4 py-3 text-sm max-w-lg">
+                    {current.exampleEn && current.exampleEn !== current.front && (
+                      <p className="font-medium text-foreground">&ldquo;{current.exampleEn}&rdquo;</p>
+                    )}
+                    {current.exampleEs && current.exampleEs !== current.back && (
                       <p className="text-xs text-muted-foreground italic mt-1">{current.exampleEs}</p>
                     )}
                   </div>
+                )}
+                {current.ruleTip && (
+                  <p className="text-xs leading-relaxed text-foreground/85 bg-secondary/70 border border-border/80 rounded-lg px-3.5 py-2.5 max-w-lg whitespace-pre-line">
+                    {current.ruleTip}
+                  </p>
                 )}
               </>
             )}

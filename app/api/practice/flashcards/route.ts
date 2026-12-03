@@ -65,6 +65,7 @@ export async function GET(request: Request) {
         word: r.exercise.word,
         phonetic: r.exercise.phonetic,
         spanishTranslation: r.exercise.spanishTranslation,
+        explanation: r.exercise.explanation,
         payload: r.exercise.payload,
         media: r.mediaAsset ? mapMediaRow(r.mediaAsset) : null,
       })),

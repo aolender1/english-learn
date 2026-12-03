@@ -1763,6 +1763,66 @@ export function getDefaultTopicTheoryData(topic: TopicDef, level: CefrLevel): To
   }
 
   // -------------------------------------------------------------------------
+  // 10B. NARRATIVE PAST TENSES (PAST SIMPLE / CONTINUOUS / PERFECT) - B1+
+  // -------------------------------------------------------------------------
+  if (
+    slug.includes("narrative-past") ||
+    (slug.includes("past-simple") && slug.includes("past-perfect")) ||
+    topic.title.toLowerCase().includes("past continuous")
+  ) {
+    return {
+      concept:
+        "Para contar historias en pasado combinamos tres tiempos: Past Simple (acción principal o que interrumpe), Past Continuous (acción en progreso de fondo) y Past Perfect (acción anterior a otro hecho pasado).",
+      formula: [
+        {
+          label: "PAST SIMPLE",
+          text: "Sujeto + verbo en pasado (-ed / irregular) · Acción principal o interrupción puntual (when + past simple).",
+        },
+        {
+          label: "PAST CONTINUOUS",
+          text: "was / were + verbo-ing · Acción en progreso en un momento pasado (while + past continuous).",
+        },
+        {
+          label: "PAST PERFECT",
+          text: "had + participio pasado · Acción que ocurrió ANTES que otra acción pasada (by the time, before, already).",
+        },
+      ],
+      examples: [
+        {
+          en: "While I was walking home, it suddenly started to rain.",
+          es: "Mientras caminaba a casa, de repente empezó a llover.",
+          tip: "Past Continuous (was walking) para la escena en curso + Past Simple (started) para la interrupción.",
+        },
+        {
+          en: "By the time we arrived at the station, the train had already left.",
+          es: "Para cuando llegamos a la estación, el tren ya se había ido.",
+          tip: "El tren salió primero (had left = Past Perfect) y nosotros llegamos después (arrived = Past Simple).",
+        },
+        {
+          en: "She knew the city well because she had lived there before.",
+          es: "Conocía bien la ciudad porque había vivido allí antes.",
+          tip: "Past Perfect explica la causa anterior a una situación en Past Simple.",
+        },
+      ],
+      tips: [
+        "Usá 'while' + Past Continuous (was/were + -ing) para describir acciones simultáneas o de fondo.",
+        "Usá 'when' + Past Simple para la acción corta que interrumpe.",
+        "Usá 'had + participio' (Past Perfect) con marcadores como 'by the time', 'before' o 'already' para el evento más antiguo.",
+      ],
+      keyWords: [
+        "while",
+        "when",
+        "by the time",
+        "already",
+        "before",
+        "suddenly",
+        "was/were + -ing",
+        "had + participle",
+      ],
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // 11. COMPARATIVES & SUPERLATIVES - MOVERS / FLYERS
   // -------------------------------------------------------------------------
   if (slug.includes("comparative") || slug.includes("superlative")) {
