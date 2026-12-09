@@ -1,15 +1,19 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { Fragment, useCallback, useEffect, useState } from "react"
 import {
   AlertTriangle,
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Copy,
   Edit2,
   Eye,
+  ImagePlus,
+  Loader2,
   Lock,
   Plus,
   Settings,
@@ -17,13 +21,17 @@ import {
   Sparkles,
   Trash2,
   Users,
+  Volume2,
   X,
 } from "lucide-react"
 import { cefrLevels, type CefrLevel } from "@/lib/question-bank"
 import {
   DEFAULT_ANTI_CHEAT_CONFIG,
   DEFAULT_TEACHER_SETTINGS,
+  normalizeExamOrigin,
+  roundPoints,
   type AntiCheatConfig,
+  type ExamBlueprintImage,
   type ExamBlueprintRow,
   type ExamOrigin,
   type ExamQuestionSnapshot,
@@ -33,6 +41,10 @@ import {
   type TeacherSettings,
 } from "@/lib/exam-types"
 import { EXERCISE_TYPE_LABELS, type ExerciseType } from "@/lib/exercise-payloads"
+import {
+  TeacherAudioSourcePicker,
+  type ListeningAudioDraft,
+} from "@/components/teacher-audio-source-picker"
 
 export type ExamTopicOption = {
   slug: string
@@ -86,6 +98,78 @@ type SubmissionDetail = {
   teacherFeedback: string | null
   startedAt: string
   submittedAt: string | null
+}
+
+type BankExerciseSummary = {
+  id: string
+  exerciseType: ExerciseType
+  prompt: string
+  word?: string | null
+  difficulty?: string
+}
+
+const DEFAULT_LISTENING_DRAFT: ListeningAudioDraft = {
+  audioSource: "upload",
+  audioUrl: "",
+  youtubeUrl: "",
+  youtubeVideoId: "",
+  maxPlays: 2,
+  transcript: "",
+}
+
+function formatPts(value: number): string {
+  const rounded = roundPoints(Number(value) || 0)
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded)
+}
+
+function compressImageToBase64(
+  file: File,
+  maxDimension = 1280,
+): Promise<{ mimeType: string; dataBase64: string; name: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height))
+        const w = Math.max(1, Math.round(img.width * scale))
+        const h = Math.max(1, Math.round(img.height * scale))
+        const canvas = document.createElement("canvas")
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext("2d")
+        if (!ctx) {
+          reject(new Error("No se pudo procesar la imagen."))
+          return
+        }
+        ctx.drawImage(img, 0, 0, w, h)
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.82)
+        const dataBase64 = dataUrl.split(",")[1] ?? ""
+        resolve({ mimeType: "image/jpeg", dataBase64, name: file.name })
+      }
+      img.onerror = () => reject(new Error("No se pudo leer la imagen."))
+      img.src = String(reader.result ?? "")
+    }
+    reader.onerror = () => reject(new Error("Error leyendo el archivo."))
+    reader.readAsDataURL(file)
+  })
+}
+
+function sanitizeBlueprintForSave(rows: ExamBlueprintRow[]): ExamBlueprintRow[] {
+  return rows.map((row) => ({
+    ...row,
+    mediaImages: row.mediaImages?.map((img) => ({
+      mimeType: img.mimeType,
+      name: img.name,
+      uploadedUrl: img.uploadedUrl,
+    })),
+    listeningMeta: row.listeningMeta
+      ? {
+          ...row.listeningMeta,
+          audioBase64: undefined,
+        }
+      : undefined,
+  }))
 }
 
 function toLocalInputValue(iso: string | null): string {
@@ -149,7 +233,7 @@ export function TeacherExamBuilder({
       level: "b1-preliminary",
       topicSlug: firstTopicFor("b1-preliminary"),
       exerciseType: "multiple_choice",
-      origin: "ai",
+      origin: "ai_hydrogen",
       pointsPerExercise: 10,
     },
   ])
@@ -157,6 +241,11 @@ export function TeacherExamBuilder({
   const [generating, setGenerating] = useState(false)
   const [savingExam, setSavingExam] = useState(false)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
+  const [bankCache, setBankCache] = useState<Record<string, BankExerciseSummary[]>>({})
+  const [bankLoading, setBankLoading] = useState<Record<string, boolean>>({})
+  const [expandedBankRows, setExpandedBankRows] = useState<Record<string, boolean>>({})
+  const [expandedListeningRows, setExpandedListeningRows] = useState<Record<string, boolean>>({})
+  const [uploadingRowImage, setUploadingRowImage] = useState<Record<string, boolean>>({})
 
   // Submissions inspector modal
   const [inspectingExam, setInspectingExam] = useState<ExamListItem | null>(null)
@@ -194,6 +283,103 @@ export function TeacherExamBuilder({
   useEffect(() => {
     void loadAll()
   }, [loadAll])
+
+  const ensureBankLoaded = useCallback(
+    async (level: CefrLevel, topicSlug: string) => {
+      const key = `${level}::${topicSlug}`
+      if (bankCache[key] || bankLoading[key]) return
+      setBankLoading((prev) => ({ ...prev, [key]: true }))
+      try {
+        const res = await fetch(
+          `/api/teacher/exercises?topicSlug=${encodeURIComponent(topicSlug)}&level=${encodeURIComponent(level)}`,
+        )
+        const data = await res.json().catch(() => ({}))
+        if (res.ok && Array.isArray(data.exercises)) {
+          setBankCache((prev) => ({
+            ...prev,
+            [key]: data.exercises.map((ex: BankExerciseSummary) => ({
+              id: ex.id,
+              exerciseType: ex.exerciseType,
+              prompt: ex.prompt,
+              word: ex.word,
+              difficulty: ex.difficulty,
+            })),
+          }))
+        } else {
+          setBankCache((prev) => ({ ...prev, [key]: [] }))
+        }
+      } catch {
+        setBankCache((prev) => ({ ...prev, [key]: [] }))
+      } finally {
+        setBankLoading((prev) => ({ ...prev, [key]: false }))
+      }
+    },
+    [bankCache, bankLoading],
+  )
+
+  useEffect(() => {
+    if (!builderOpen) return
+    for (const row of blueprint) {
+      const normOrigin = normalizeExamOrigin(row.origin)
+      if (normOrigin === "bank" || normOrigin === "mixed") {
+        void ensureBankLoaded(row.level, row.topicSlug)
+      }
+    }
+  }, [builderOpen, blueprint, ensureBankLoaded])
+
+  async function handleRowImageUpload(rowIdx: number, rowId: string, files: FileList | null, maxImages = 3) {
+    if (!files || files.length === 0) return
+    setUploadingRowImage((prev) => ({ ...prev, [rowId]: true }))
+    try {
+      const picked = Array.from(files).slice(0, maxImages)
+      const nextImages: ExamBlueprintImage[] = []
+
+      for (const file of picked) {
+        const compressed = await compressImageToBase64(file)
+        let uploadedUrl: string | undefined
+        try {
+          const fd = new FormData()
+          fd.append("file", file)
+          const upRes = await fetch("/api/teacher/assets/upload", { method: "POST", body: fd })
+          const upData = await upRes.json().catch(() => ({}))
+          if (upRes.ok && upData?.asset?.url) {
+            uploadedUrl = String(upData.asset.url)
+          }
+        } catch {
+          // Keep compressed base64 even if remote blob/asset upload fails
+        }
+        nextImages.push({
+          mimeType: compressed.mimeType,
+          dataBase64: compressed.dataBase64,
+          name: compressed.name,
+          uploadedUrl,
+        })
+      }
+
+      setBlueprint((prev) =>
+        prev.map((r, i) => {
+          if (i !== rowIdx) return r
+          const merged =
+            maxImages === 1
+              ? nextImages.slice(0, 1)
+              : [...(r.mediaImages ?? []), ...nextImages].slice(0, maxImages)
+          return {
+            ...r,
+            mediaImages: merged,
+            speakingMode:
+              r.exerciseType === "cambridge_speaking" ? "photo_discussion" : r.speakingMode,
+          }
+        }),
+      )
+    } catch (err) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "Error cargando la imagen.",
+        error: true,
+      })
+    } finally {
+      setUploadingRowImage((prev) => ({ ...prev, [rowId]: false }))
+    }
+  }
 
   async function saveSettingsDefaults() {
     setSavingSettings(true)
@@ -236,7 +422,7 @@ export function TeacherExamBuilder({
         level: "b1-preliminary",
         topicSlug: firstTopicFor("b1-preliminary"),
         exerciseType: "multiple_choice",
-        origin: "ai",
+        origin: "ai_hydrogen",
         pointsPerExercise: 10,
       },
     ])
@@ -255,7 +441,11 @@ export function TeacherExamBuilder({
     setPromotionPercent(exam.promotionPercent)
     setAntiCheat(exam.antiCheatConfig ?? DEFAULT_ANTI_CHEAT_CONFIG)
     setAssignedStudentIds(exam.assignedStudentIds ?? [])
-    setBlueprint(Array.isArray(exam.blueprint) && exam.blueprint.length > 0 ? exam.blueprint : [])
+    setBlueprint(
+      Array.isArray(exam.blueprint) && exam.blueprint.length > 0
+        ? exam.blueprint.map((r) => ({ ...r, origin: normalizeExamOrigin(r.origin) }))
+        : [],
+    )
     setQuestions(Array.isArray(exam.questions) ? exam.questions : [])
     setBuilderOpen(true)
   }
@@ -276,8 +466,16 @@ export function TeacherExamBuilder({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? "No se pudieron generar los ejercicios.")
       setQuestions(data.questions ?? [])
+      const modelsLabel =
+        Array.isArray(data.modelsUsed) && data.modelsUsed.length > 0
+          ? ` [${data.modelsUsed.join(", ")}]`
+          : ""
+      const warnSuffix =
+        Array.isArray(data.warnings) && data.warnings.length > 0
+          ? ` ⚠ ${data.warnings.join(" · ")}`
+          : ""
       setStatusMsg({
-        text: `✓ ${data.count ?? 0} ejercicios generados con Gemini 4 Hydrogen (${data.totalPoints ?? 0} puntos totales).`,
+        text: `✓ ${data.count ?? 0} ejercicios listos (${formatPts(data.totalPoints ?? 0)} pts totales)${modelsLabel}.${warnSuffix}`,
       })
     } catch (err) {
       setStatusMsg({ text: err instanceof Error ? err.message : "Error generando examen.", error: true })
@@ -302,7 +500,7 @@ export function TeacherExamBuilder({
         title: title.trim(),
         description: description.trim() || null,
         teacherNotes: teacherNotes.trim() || null,
-        blueprint,
+        blueprint: sanitizeBlueprintForSave(blueprint),
         questions,
         durationMinutes,
         opensAt: fromLocalInputValue(opensAtLocal),
@@ -536,62 +734,62 @@ export function TeacherExamBuilder({
             </label>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
             <label className="flex flex-col gap-1 text-xs font-medium">
-              Duración (minutos)
+              <span className="whitespace-nowrap truncate">Duración (min)</span>
               <input
                 type="number"
                 min={5}
                 max={240}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="input-field text-xs"
+                className="input-field text-xs h-10"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs font-medium">
-              Apertura programada (hora servidor)
+              <span className="whitespace-nowrap truncate">Apertura (servidor)</span>
               <input
                 type="datetime-local"
                 value={opensAtLocal}
                 onChange={(e) => setOpensAtLocal(e.target.value)}
-                className="input-field text-xs"
+                className="input-field text-xs h-10"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs font-medium">
-              Cierre programado (opcional)
+              <span className="whitespace-nowrap truncate">Cierre (opcional)</span>
               <input
                 type="datetime-local"
                 value={closesAtLocal}
                 onChange={(e) => setClosesAtLocal(e.target.value)}
-                className="input-field text-xs"
+                className="input-field text-xs h-10"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs font-medium">
-              Aprobación (%)
+              <span className="whitespace-nowrap truncate">Aprobación (%)</span>
               <input
                 type="number"
                 min={10}
                 max={99}
                 value={passPercent}
                 onChange={(e) => setPassPercent(Number(e.target.value))}
-                className="input-field text-xs"
+                className="input-field text-xs h-10"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs font-medium">
-              Promoción (%)
+              <span className="whitespace-nowrap truncate">Promoción (%)</span>
               <input
                 type="number"
                 min={15}
                 max={100}
                 value={promotionPercent}
                 onChange={(e) => setPromotionPercent(Number(e.target.value))}
-                className="input-field text-xs"
+                className="input-field text-xs h-10"
               />
             </label>
           </div>
 
           <label className="flex flex-col gap-1 text-xs font-medium">
-            Observaciones e indicaciones para la IA (Gemini 4 Hydrogen)
+            Observaciones e indicaciones para la IA (opcional)
             <textarea
               rows={2}
               value={teacherNotes}
@@ -605,7 +803,8 @@ export function TeacherExamBuilder({
           <div className="flex flex-col gap-3 border border-border rounded-md p-3.5 bg-secondary/15">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-primary">
-                Tabla editable de composición ({blueprintTotalQuestions} ejercicios · {blueprintTotalPoints} pts)
+                Tabla editable de composición ({blueprintTotalQuestions} ejercicios ·{" "}
+                {formatPts(blueprintTotalPoints)} pts)
               </span>
               <button
                 type="button"
@@ -618,7 +817,7 @@ export function TeacherExamBuilder({
                       level: "b1-preliminary",
                       topicSlug: firstTopicFor("b1-preliminary"),
                       exerciseType: "multiple_choice",
-                      origin: "ai",
+                      origin: "ai_hydrogen",
                       pointsPerExercise: 10,
                     },
                   ])
@@ -645,140 +844,595 @@ export function TeacherExamBuilder({
                 </thead>
                 <tbody className="divide-y divide-border/50">
                   {blueprint.map((row, idx) => {
+                    const rowId = row.id || `row_${idx}`
                     const levelTopics = topics.filter((t) => t.level === row.level)
+                    const normOrigin = normalizeExamOrigin(row.origin)
+                    const usesBank = normOrigin === "bank" || normOrigin === "mixed"
+                    const usesAi = normOrigin !== "bank"
+                    const bankKey = `${row.level}::${row.topicSlug}`
+                    const allTopicBank = bankCache[bankKey] ?? []
+                    const matchingBank = allTopicBank.filter(
+                      (ex) => ex.exerciseType === row.exerciseType,
+                    )
+                    const isLoadingBank = Boolean(bankLoading[bankKey])
+                    const selectedBankIds = row.selectedBankIds ?? []
+                    const isBankOpen =
+                      expandedBankRows[rowId] ?? (normOrigin === "bank" ? true : false)
+                    const isCambridgeMediaRow =
+                      usesAi &&
+                      (row.exerciseType === "cambridge_speaking" ||
+                        row.exerciseType === "cambridge_reading" ||
+                        row.exerciseType === "cambridge_writing" ||
+                        row.exerciseType === "cambridge_listening")
+                    const isListeningOpen = Boolean(expandedListeningRows[rowId])
+
                     return (
-                      <tr key={row.id || idx}>
-                        <td className="py-1.5 pr-2">
-                          <input
-                            type="number"
-                            min={1}
-                            max={15}
-                            value={row.count}
-                            onChange={(e) =>
-                              setBlueprint((prev) =>
-                                prev.map((r, i) =>
-                                  i === idx ? { ...r, count: Number(e.target.value) } : r,
-                                ),
-                              )
-                            }
-                            className="input-field text-xs w-14 py-1 min-h-8"
-                          />
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <select
-                            value={row.level}
-                            onChange={(e) => {
-                              const nextLvl = e.target.value as CefrLevel
-                              const firstSlug = firstTopicFor(nextLvl)
-                              setBlueprint((prev) =>
-                                prev.map((r, i) =>
-                                  i === idx ? { ...r, level: nextLvl, topicSlug: firstSlug } : r,
-                                ),
-                              )
-                            }}
-                            className="input-field text-xs py-1 min-h-8 w-36"
-                          >
-                            {cefrLevels.map((l) => (
-                              <option key={l.id} value={l.id}>
-                                {l.code} {l.exam}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <select
-                            value={row.topicSlug}
-                            onChange={(e) =>
-                              setBlueprint((prev) =>
-                                prev.map((r, i) =>
-                                  i === idx ? { ...r, topicSlug: e.target.value } : r,
-                                ),
-                              )
-                            }
-                            className="input-field text-xs py-1 min-h-8 w-44"
-                          >
-                            {levelTopics.map((t) => (
-                              <option key={t.slug} value={t.slug}>
-                                {t.title}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <select
-                            value={row.exerciseType}
-                            onChange={(e) =>
-                              setBlueprint((prev) =>
-                                prev.map((r, i) =>
-                                  i === idx
-                                    ? { ...r, exerciseType: e.target.value as ExerciseType }
-                                    : r,
-                                ),
-                              )
-                            }
-                            className="input-field text-xs py-1 min-h-8 w-40"
-                          >
-                            <option value="multiple_choice">Opción múltiple</option>
-                            <option value="open_response">Respuesta abierta</option>
-                            <option value="match_pairs">Conectar pares</option>
-                            <option value="word_scramble">Ordenar oración</option>
-                            <option value="cambridge_reading">Cambridge Reading</option>
-                            <option value="cambridge_listening">Cambridge Listening</option>
-                            <option value="cambridge_writing">Cambridge Writing</option>
-                            <option value="cambridge_speaking">Cambridge Speaking</option>
-                          </select>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <select
-                            value={row.origin}
-                            onChange={(e) =>
-                              setBlueprint((prev) =>
-                                prev.map((r, i) =>
-                                  i === idx ? { ...r, origin: e.target.value as ExamOrigin } : r,
-                                ),
-                              )
-                            }
-                            className="input-field text-xs py-1 min-h-8 w-32"
-                          >
-                            <option value="ai">IA Hydrogen</option>
-                            <option value="bank">Banco existente</option>
-                            <option value="mixed">Mixto</option>
-                          </select>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <input
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={row.pointsPerExercise}
-                            onChange={(e) =>
-                              setBlueprint((prev) =>
-                                prev.map((r, i) =>
-                                  i === idx
-                                    ? { ...r, pointsPerExercise: Number(e.target.value) }
-                                    : r,
-                                ),
-                              )
-                            }
-                            className="input-field text-xs w-16 py-1 min-h-8"
-                          />
-                        </td>
-                        <td className="py-1.5 pr-2 font-mono font-semibold text-primary">
-                          {(Number(row.count) || 0) * (Number(row.pointsPerExercise) || 0)}
-                        </td>
-                        <td className="py-1.5">
-                          <button
-                            type="button"
-                            disabled={blueprint.length <= 1}
-                            onClick={() =>
-                              setBlueprint((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="icon-button size-7 text-destructive disabled:opacity-30"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </td>
-                      </tr>
+                      <Fragment key={rowId}>
+                        <tr>
+                          <td className="py-1.5 pr-2">
+                            <input
+                              type="number"
+                              min={1}
+                              max={15}
+                              value={row.count}
+                              onChange={(e) =>
+                                setBlueprint((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, count: Number(e.target.value) } : r,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs w-14 py-1 min-h-8"
+                            />
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <select
+                              value={row.level}
+                              onChange={(e) => {
+                                const nextLvl = e.target.value as CefrLevel
+                                const firstSlug = firstTopicFor(nextLvl)
+                                setBlueprint((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? {
+                                          ...r,
+                                          level: nextLvl,
+                                          topicSlug: firstSlug,
+                                          selectedBankIds: [],
+                                        }
+                                      : r,
+                                  ),
+                                )
+                              }}
+                              className="input-field text-xs py-1 min-h-8 w-36"
+                            >
+                              {cefrLevels.map((l) => (
+                                <option key={l.id} value={l.id}>
+                                  {l.code} {l.exam}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <select
+                              value={row.topicSlug}
+                              onChange={(e) =>
+                                setBlueprint((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? { ...r, topicSlug: e.target.value, selectedBankIds: [] }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs py-1 min-h-8 w-44"
+                            >
+                              {levelTopics.map((t) => (
+                                <option key={t.slug} value={t.slug}>
+                                  {t.title}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <select
+                              value={row.exerciseType}
+                              onChange={(e) =>
+                                setBlueprint((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? {
+                                          ...r,
+                                          exerciseType: e.target.value as ExerciseType,
+                                          selectedBankIds: [],
+                                        }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs py-1 min-h-8 w-40"
+                            >
+                              <option value="multiple_choice">Opción múltiple</option>
+                              <option value="open_response">Respuesta abierta</option>
+                              <option value="match_pairs">Conectar pares</option>
+                              <option value="word_scramble">Ordenar oración</option>
+                              <option value="cambridge_reading">Cambridge Reading</option>
+                              <option value="cambridge_listening">Cambridge Listening</option>
+                              <option value="cambridge_writing">Cambridge Writing</option>
+                              <option value="cambridge_speaking">Cambridge Speaking</option>
+                            </select>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <select
+                              value={normOrigin}
+                              onChange={(e) =>
+                                setBlueprint((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, origin: e.target.value as ExamOrigin } : r,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs py-1 min-h-8 w-36"
+                            >
+                              <option value="ai_hydrogen">IA · Hydrogen 4</option>
+                              <option value="ai_flash_lite">IA · Flash-Lite 3.5</option>
+                              <option value="bank">Banco existente</option>
+                              <option value="mixed">Mixto (Banco + IA)</option>
+                            </select>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0.5}
+                              max={100}
+                              value={row.pointsPerExercise}
+                              onChange={(e) =>
+                                setBlueprint((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx
+                                      ? { ...r, pointsPerExercise: Number(e.target.value) }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs w-16 py-1 min-h-8"
+                            />
+                          </td>
+                          <td className="py-1.5 pr-2 font-mono font-semibold text-primary">
+                            {formatPts((Number(row.count) || 0) * (Number(row.pointsPerExercise) || 0))}
+                          </td>
+                          <td className="py-1.5">
+                            <button
+                              type="button"
+                              disabled={blueprint.length <= 1}
+                              onClick={() =>
+                                setBlueprint((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="icon-button size-7 text-destructive disabled:opacity-30"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </td>
+                        </tr>
+
+                        {/* Bank Exercise Picker Sub-Row */}
+                        {usesBank && (
+                          <tr className="bg-background/60">
+                            <td colSpan={8} className="px-3 py-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-primary">
+                                    Banco de ejercicios ({matchingBank.length} disponibles ·{" "}
+                                    {selectedBankIds.length > 0
+                                      ? `${selectedBankIds.length} elegidos`
+                                      : "selección aleatoria"}
+                                    )
+                                  </span>
+                                  {isLoadingBank && (
+                                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                      <Loader2 size={11} className="animate-spin" /> Cargando…
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  {selectedBankIds.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setBlueprint((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, selectedBankIds: [] } : r,
+                                          ),
+                                        )
+                                      }
+                                      className="underline text-muted-foreground hover:text-foreground"
+                                    >
+                                      Limpiar (usar al azar)
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedBankRows((prev) => ({
+                                        ...prev,
+                                        [rowId]: !isBankOpen,
+                                      }))
+                                    }
+                                    className="button-secondary py-0.5 px-2 text-[11px] inline-flex items-center gap-1"
+                                  >
+                                    {isBankOpen ? (
+                                      <>
+                                        <ChevronUp size={12} /> Ocultar lista
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ChevronDown size={12} /> Elegir ejercicios del banco
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+
+                              {isBankOpen && (
+                                <div className="mt-2">
+                                  {!isLoadingBank && matchingBank.length === 0 ? (
+                                    <div className="border border-amber-500/40 bg-amber-50/70 text-amber-900 rounded p-2 text-[11px]">
+                                      No hay ejercicios de{" "}
+                                      <strong>
+                                        {EXERCISE_TYPE_LABELS[row.exerciseType]?.shortEs ??
+                                          row.exerciseType}
+                                      </strong>{" "}
+                                      en el banco para este topic. Cambiá el origen a IA o crealos primero en Exercise Bank.
+                                    </div>
+                                  ) : (
+                                    <div className="max-h-44 overflow-y-auto flex flex-col gap-1 pr-1">
+                                      {matchingBank.map((ex) => {
+                                        const checked = selectedBankIds.includes(ex.id)
+                                        return (
+                                          <label
+                                            key={ex.id}
+                                            className={`flex items-start justify-between gap-2 p-1.5 rounded border text-[11px] cursor-pointer ${
+                                              checked
+                                                ? "border-primary/60 bg-primary/5"
+                                                : "border-border/70 bg-card"
+                                            }`}
+                                          >
+                                            <span className="flex items-start gap-2 min-w-0">
+                                              <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={(e) => {
+                                                  const nextSelected = e.target.checked
+                                                    ? [...selectedBankIds, ex.id]
+                                                    : selectedBankIds.filter((id) => id !== ex.id)
+                                                  setBlueprint((prev) =>
+                                                    prev.map((r, i) =>
+                                                      i === idx
+                                                        ? {
+                                                            ...r,
+                                                            selectedBankIds: nextSelected,
+                                                            count:
+                                                              normOrigin === "bank" &&
+                                                              nextSelected.length > 0
+                                                                ? Math.min(15, nextSelected.length)
+                                                                : r.count,
+                                                          }
+                                                        : r,
+                                                    ),
+                                                  )
+                                                }}
+                                                className="accent-primary mt-0.5"
+                                              />
+                                              <span className="line-clamp-2">{ex.prompt}</span>
+                                            </span>
+                                            <span className="shrink-0 flex items-center gap-1">
+                                              {ex.word && (
+                                                <span className="tag text-[10px] font-mono">
+                                                  {ex.word}
+                                                </span>
+                                              )}
+                                              {ex.difficulty && (
+                                                <span className="tag text-[10px]">
+                                                  {ex.difficulty}
+                                                </span>
+                                              )}
+                                            </span>
+                                          </label>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+
+                        {/* Cambridge Media / Speaking Photo / Listening Audio Sub-Row */}
+                        {isCambridgeMediaRow && (
+                          <tr className="bg-background/60">
+                            <td colSpan={8} className="px-3 py-2">
+                              {row.exerciseType === "cambridge_speaking" && (
+                                <div className="flex flex-wrap items-center justify-between gap-3 text-[11px]">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-semibold text-primary">
+                                      Cambridge Speaking:
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setBlueprint((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, speakingMode: "guided_choices" } : r,
+                                          ),
+                                        )
+                                      }
+                                      className={`px-2 py-0.5 rounded border text-[11px] ${
+                                        (row.speakingMode ?? "guided_choices") === "guided_choices"
+                                          ? "border-primary bg-primary/10 text-primary font-semibold"
+                                          : "border-border bg-card text-muted-foreground"
+                                      }`}
+                                    >
+                                      Part 1 · Opciones guiadas
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setBlueprint((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, speakingMode: "photo_discussion" } : r,
+                                          ),
+                                        )
+                                      }
+                                      className={`px-2 py-0.5 rounded border text-[11px] ${
+                                        row.speakingMode === "photo_discussion"
+                                          ? "border-primary bg-primary/10 text-primary font-semibold"
+                                          : "border-border bg-card text-muted-foreground"
+                                      }`}
+                                    >
+                                      Part 2 · Foto + IA Live
+                                    </button>
+                                    <label className="button-secondary py-0.5 px-2 text-[11px] inline-flex items-center gap-1 cursor-pointer">
+                                      {uploadingRowImage[rowId] ? (
+                                        <Loader2 size={12} className="animate-spin" />
+                                      ) : (
+                                        <ImagePlus size={12} />
+                                      )}
+                                      {row.mediaImages?.length
+                                        ? "Cambiar foto"
+                                        : "Adjuntar foto para Speaking"}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        onChange={(e) => {
+                                          void handleRowImageUpload(idx, rowId, e.target.files, 1)
+                                          e.target.value = ""
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+
+                                  {row.mediaImages && row.mediaImages.length > 0 && (
+                                    <div className="flex items-center gap-2">
+                                      {row.mediaImages.map((img, imgIdx) => {
+                                        const src =
+                                          img.uploadedUrl ||
+                                          (img.dataBase64
+                                            ? `data:${img.mimeType};base64,${img.dataBase64}`
+                                            : "")
+                                        return (
+                                          <div key={imgIdx} className="relative inline-block">
+                                            {src ? (
+                                              <img
+                                                src={src}
+                                                alt={img.name || "Speaking photo"}
+                                                className="h-12 w-16 object-cover rounded border border-border"
+                                              />
+                                            ) : (
+                                              <span className="tag text-[10px]">
+                                                {img.name || "Foto adjunta"}
+                                              </span>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setBlueprint((prev) =>
+                                                  prev.map((r, i) =>
+                                                    i === idx
+                                                      ? {
+                                                          ...r,
+                                                          mediaImages: (r.mediaImages ?? []).filter(
+                                                            (_, j) => j !== imgIdx,
+                                                          ),
+                                                        }
+                                                      : r,
+                                                  ),
+                                                )
+                                              }
+                                              className="absolute -top-1.5 -right-1.5 rounded-full bg-destructive text-white size-4 flex items-center justify-center text-[10px]"
+                                              title="Quitar foto"
+                                            >
+                                              <X size={10} />
+                                            </button>
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {(row.exerciseType === "cambridge_reading" ||
+                                row.exerciseType === "cambridge_writing") && (
+                                <div className="flex flex-wrap items-center justify-between gap-3 text-[11px]">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-semibold text-primary">
+                                      Captura de libro (opcional):
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setBlueprint((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, captureMode: "digitize" } : r,
+                                          ),
+                                        )
+                                      }
+                                      className={`px-2 py-0.5 rounded border text-[11px] ${
+                                        (row.captureMode ?? "digitize") === "digitize"
+                                          ? "border-primary bg-primary/10 text-primary font-semibold"
+                                          : "border-border bg-card text-muted-foreground"
+                                      }`}
+                                    >
+                                      Digitalizar captura
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setBlueprint((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, captureMode: "similar" } : r,
+                                          ),
+                                        )
+                                      }
+                                      className={`px-2 py-0.5 rounded border text-[11px] ${
+                                        row.captureMode === "similar"
+                                          ? "border-primary bg-primary/10 text-primary font-semibold"
+                                          : "border-border bg-card text-muted-foreground"
+                                      }`}
+                                    >
+                                      Generar similar
+                                    </button>
+                                    <label className="button-secondary py-0.5 px-2 text-[11px] inline-flex items-center gap-1 cursor-pointer">
+                                      {uploadingRowImage[rowId] ? (
+                                        <Loader2 size={12} className="animate-spin" />
+                                      ) : (
+                                        <ImagePlus size={12} />
+                                      )}
+                                      Adjuntar captura(s) ({row.mediaImages?.length ?? 0}/3)
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        className="hidden"
+                                        onChange={(e) => {
+                                          void handleRowImageUpload(idx, rowId, e.target.files, 3)
+                                          e.target.value = ""
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+
+                                  {row.mediaImages && row.mediaImages.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {row.mediaImages.map((img, imgIdx) => {
+                                        const src =
+                                          img.uploadedUrl ||
+                                          (img.dataBase64
+                                            ? `data:${img.mimeType};base64,${img.dataBase64}`
+                                            : "")
+                                        return (
+                                          <div key={imgIdx} className="relative inline-block">
+                                            {src ? (
+                                              <img
+                                                src={src}
+                                                alt={img.name || `Captura ${imgIdx + 1}`}
+                                                className="h-12 w-16 object-cover rounded border border-border"
+                                              />
+                                            ) : (
+                                              <span className="tag text-[10px]">
+                                                {img.name || `Captura ${imgIdx + 1}`}
+                                              </span>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setBlueprint((prev) =>
+                                                  prev.map((r, i) =>
+                                                    i === idx
+                                                      ? {
+                                                          ...r,
+                                                          mediaImages: (r.mediaImages ?? []).filter(
+                                                            (_, j) => j !== imgIdx,
+                                                          ),
+                                                        }
+                                                      : r,
+                                                  ),
+                                                )
+                                              }
+                                              className="absolute -top-1.5 -right-1.5 rounded-full bg-destructive text-white size-4 flex items-center justify-center text-[10px]"
+                                              title="Quitar captura"
+                                            >
+                                              <X size={10} />
+                                            </button>
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {row.exerciseType === "cambridge_listening" && (
+                                <div className="flex flex-col gap-2 text-[11px]">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <Volume2 size={13} className="text-primary" />
+                                      <span className="font-semibold text-primary">
+                                        Audio para Cambridge Listening
+                                      </span>
+                                      {(row.listeningMeta?.audioUrl ||
+                                        row.listeningMeta?.youtubeUrl ||
+                                        row.listeningMeta?.transcript) && (
+                                        <span className="tag text-[10px] border-emerald-500/40 text-emerald-700 bg-emerald-50">
+                                          ✓ Audio / script configurado
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedListeningRows((prev) => ({
+                                          ...prev,
+                                          [rowId]: !isListeningOpen,
+                                        }))
+                                      }
+                                      className="button-secondary py-0.5 px-2 text-[11px] inline-flex items-center gap-1"
+                                    >
+                                      {isListeningOpen
+                                        ? "Ocultar audio"
+                                        : "Configurar audio / YouTube / script"}
+                                    </button>
+                                  </div>
+                                  {isListeningOpen && (
+                                    <TeacherAudioSourcePicker
+                                      compact
+                                      value={{
+                                        ...DEFAULT_LISTENING_DRAFT,
+                                        ...(row.listeningMeta ?? {}),
+                                        audioUrl: row.listeningMeta?.audioUrl ?? "",
+                                        youtubeUrl: row.listeningMeta?.youtubeUrl ?? "",
+                                        youtubeVideoId: row.listeningMeta?.youtubeVideoId ?? "",
+                                        maxPlays: row.listeningMeta?.maxPlays ?? 2,
+                                        transcript: row.listeningMeta?.transcript ?? "",
+                                      }}
+                                      onChange={(nextDraft) =>
+                                        setBlueprint((prev) =>
+                                          prev.map((r, i) =>
+                                            i === idx ? { ...r, listeningMeta: nextDraft } : r,
+                                          ),
+                                        )
+                                      }
+                                    />
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     )
                   })}
                 </tbody>
@@ -787,7 +1441,8 @@ export function TeacherExamBuilder({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11px] text-muted-foreground">
-                Los bloques con origen IA se generan usando <strong>Gemini 4 Hydrogen</strong> + QA Decision-1.
+                Los bloques IA usan el modelo elegido (<strong>Gemini 4 Hydrogen</strong> o{" "}
+                <strong>Gemini 3.5 Flash-Lite</strong>) + QA Decision-1.
               </span>
               <button
                 type="button"
@@ -797,8 +1452,8 @@ export function TeacherExamBuilder({
               >
                 <Sparkles size={14} />
                 {generating
-                  ? "Generando ejercicios con Gemini 4 Hydrogen…"
-                  : `Generar ${blueprintTotalQuestions} ejercicios con IA`}
+                  ? "Generando ejercicios…"
+                  : `Generar / Cargar ${blueprintTotalQuestions} ejercicios`}
               </button>
             </div>
           </div>
@@ -808,7 +1463,8 @@ export function TeacherExamBuilder({
             <div className="flex flex-col gap-2 border border-border rounded-md p-3.5 bg-background">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-primary">
-                  Ejercicios incluidos ({questions.length} ítems · {generatedTotalPoints} puntos totales)
+                  Ejercicios incluidos ({questions.length} ítems ·{" "}
+                  {formatPts(generatedTotalPoints)} puntos totales)
                 </span>
               </div>
               <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
@@ -837,7 +1493,8 @@ export function TeacherExamBuilder({
                       Pts:
                       <input
                         type="number"
-                        min={1}
+                        step="0.5"
+                        min={0.5}
                         max={100}
                         value={q.points}
                         onChange={(e) =>
@@ -847,7 +1504,7 @@ export function TeacherExamBuilder({
                             ),
                           )
                         }
-                        className="input-field text-xs w-14 py-1 min-h-8"
+                        className="input-field text-xs w-16 py-1 min-h-8"
                       />
                     </label>
                     <button
@@ -1264,6 +1921,7 @@ export function TeacherExamBuilder({
                             </span>
                             <input
                               type="number"
+                              step="0.5"
                               min={0}
                               max={q.points}
                               placeholder="Override"

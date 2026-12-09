@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { exams, examSubmissions } from "@/lib/db/schema"
 import {
   computeGradeStatus,
+  roundPoints,
   type ExamQuestionSnapshot,
   type ExamSubmissionAnswer,
 } from "@/lib/exam-types"
@@ -59,12 +60,12 @@ export async function PATCH(
         if (rawVal === null) {
           answers[qId] = { ...existingAns, teacherOverridePoints: null }
         } else if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
-          const clamped = Math.min(maxPts, Math.max(0, Math.round(rawVal)))
+          const clamped = Math.min(maxPts, Math.max(0, roundPoints(rawVal)))
           answers[qId] = {
             ...existingAns,
             teacherOverridePoints: clamped,
             earnedPoints: clamped,
-            isCorrect: clamped >= Math.ceil(maxPts * 0.6),
+            isCorrect: clamped >= roundPoints(maxPts * 0.6),
           }
         }
       }
@@ -82,8 +83,11 @@ export async function PATCH(
           : 0
       earnedPoints += pts
     }
+    earnedPoints = roundPoints(earnedPoints)
 
-    const totalPoints = exam.totalPoints > 0 ? exam.totalPoints : questions.reduce((s, q) => s + q.points, 0)
+    const totalPoints = roundPoints(
+      exam.totalPoints > 0 ? exam.totalPoints : questions.reduce((s, q) => s + q.points, 0),
+    )
     const percentage = totalPoints > 0 ? Math.min(100, Math.round((earnedPoints / totalPoints) * 100)) : 0
     const gradeStatus = computeGradeStatus(percentage, exam.passPercent, exam.promotionPercent)
 

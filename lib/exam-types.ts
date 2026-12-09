@@ -29,7 +29,39 @@ export function normalizeTeacherSettings(raw: unknown): TeacherSettings {
   }
 }
 
-export type ExamOrigin = "ai" | "bank" | "mixed"
+export type ExamOrigin = "ai_hydrogen" | "ai_flash_lite" | "bank" | "mixed" | "ai"
+
+export function normalizeExamOrigin(raw: unknown): Exclude<ExamOrigin, "ai"> {
+  if (raw === "ai_flash_lite") return "ai_flash_lite"
+  if (raw === "bank") return "bank"
+  if (raw === "mixed") return "mixed"
+  return "ai_hydrogen"
+}
+
+export function roundPoints(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.round(value * 10) / 10
+}
+
+export type ExamBlueprintImage = {
+  mimeType: string
+  dataBase64?: string
+  name?: string
+  uploadedUrl?: string
+}
+
+export type ExamBlueprintListeningMeta = {
+  audioSource: "upload" | "recording" | "youtube"
+  audioUrl?: string
+  youtubeUrl?: string
+  youtubeVideoId?: string
+  startSec?: number
+  endSec?: number
+  maxPlays?: number
+  transcript?: string
+  audioBase64?: { mimeType: string; dataBase64: string }
+  localFileName?: string
+}
 
 export type ExamBlueprintRow = {
   id: string
@@ -39,6 +71,11 @@ export type ExamBlueprintRow = {
   exerciseType: ExerciseType
   origin: ExamOrigin
   pointsPerExercise: number
+  selectedBankIds?: string[]
+  speakingMode?: "guided_choices" | "photo_discussion"
+  captureMode?: "digitize" | "similar"
+  mediaImages?: ExamBlueprintImage[]
+  listeningMeta?: ExamBlueprintListeningMeta
 }
 
 export type ExamQuestionSnapshot = {

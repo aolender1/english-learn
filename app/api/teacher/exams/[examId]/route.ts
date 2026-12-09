@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { examAssignments, exams, examSubmissions, userProfiles } from "@/lib/db/schema"
 import {
   normalizeAntiCheatConfig,
+  roundPoints,
   type ExamBlueprintRow,
   type ExamQuestionSnapshot,
   type ExamStatus,
@@ -136,10 +137,10 @@ export async function PUT(
         ...q,
         id: q.id || `eq_${idx + 1}`,
         orderIndex: idx,
-        points: Math.max(1, Math.round(Number(q.points) || 1)),
+        points: Math.max(0.5, roundPoints(Number(q.points) || 1)),
       }))
       updateData.questions = normalizedQuestions
-      updateData.totalPoints = normalizedQuestions.reduce((acc, q) => acc + q.points, 0)
+      updateData.totalPoints = roundPoints(normalizedQuestions.reduce((acc, q) => acc + q.points, 0))
     }
 
     if (typeof body.durationMinutes === "number") {

@@ -1,4 +1,4 @@
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
+import { boolean, check, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 export const userProfiles = pgTable("user_profiles", {
@@ -202,7 +202,7 @@ export const exams = pgTable("exams", {
   teacherNotes: text("teacher_notes"),
   blueprint: jsonb("blueprint").notNull().default(sql`'[]'::jsonb`),
   questions: jsonb("questions").notNull().default(sql`'[]'::jsonb`),
-  totalPoints: integer("total_points").notNull().default(0),
+  totalPoints: doublePrecision("total_points").notNull().default(0),
   durationMinutes: integer("duration_minutes").notNull().default(45),
   opensAt: timestamp("opens_at", { withTimezone: true }),
   closesAt: timestamp("closes_at", { withTimezone: true }),
@@ -233,8 +233,8 @@ export const examSubmissions = pgTable("exam_submissions", {
   studentUserId: uuid("student_user_id").notNull(),
   status: text("status").notNull().default("in_progress"),
   answers: jsonb("answers").notNull().default(sql`'{}'::jsonb`),
-  earnedPoints: integer("earned_points").notNull().default(0),
-  totalPoints: integer("total_points").notNull().default(0),
+  earnedPoints: doublePrecision("earned_points").notNull().default(0),
+  totalPoints: doublePrecision("total_points").notNull().default(0),
   percentage: integer("percentage").notNull().default(0),
   gradeStatus: text("grade_status").notNull().default("failed"),
   proctorEvents: jsonb("proctor_events").notNull().default(sql`'[]'::jsonb`),

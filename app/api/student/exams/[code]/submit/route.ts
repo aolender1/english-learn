@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { exams, examSubmissions } from "@/lib/db/schema"
 import {
   computeGradeStatus,
+  roundPoints,
   type ExamQuestionSnapshot,
   type ExamSubmissionAnswer,
   type ProctorEvent,
@@ -73,7 +74,7 @@ export async function POST(
     let totalPoints = 0
 
     for (const q of questions) {
-      const maxPoints = Math.max(1, Number(q.points) || 1)
+      const maxPoints = Math.max(0.5, roundPoints(Number(q.points) || 1))
       totalPoints += maxPoints
       const rawAns = incomingAnswers[q.id] ?? {}
       let pts = 0
@@ -103,7 +104,7 @@ export async function POST(
               rightSubs++
             }
           }
-          pts = Math.round((rightSubs / subQs.length) * maxPoints)
+          pts = roundPoints((rightSubs / subQs.length) * maxPoints)
           isCorrect = rightSubs >= Math.ceil(subQs.length * 0.6)
         }
       } else if (q.exerciseType === "match_pairs") {
@@ -120,7 +121,7 @@ export async function POST(
               rightPairs++
             }
           }
-          pts = Math.round((rightPairs / pairs.length) * maxPoints)
+          pts = roundPoints((rightPairs / pairs.length) * maxPoints)
           isCorrect = rightPairs === pairs.length
         }
       } else if (q.exerciseType === "word_scramble") {
@@ -145,7 +146,7 @@ export async function POST(
             })
             evaluation = ev
             isCorrect = ev.isCorrect
-            pts = ev.isCorrect ? maxPoints : ev.verdict === "almost" ? Math.round(maxPoints * 0.5) : 0
+            pts = ev.isCorrect ? maxPoints : ev.verdict === "almost" ? roundPoints(maxPoints * 0.5) : 0
           } catch {
             isCorrect = normalizeText(text) === normalizeText(expected)
             pts = isCorrect ? maxPoints : 0
@@ -165,9 +166,9 @@ export async function POST(
             })
             evaluation = ev
             isCorrect = ev.passed
-            pts = Math.round((ev.percentage / 100) * maxPoints)
+            pts = roundPoints((ev.percentage / 100) * maxPoints)
           } catch {
-            pts = Math.round(maxPoints * 0.5)
+            pts = roundPoints(maxPoints * 0.5)
             isCorrect = true
           }
         }
@@ -179,7 +180,7 @@ export async function POST(
           for (const t of payload.turns) {
             if (Number(subAnswers[t.id]) === t.correctIndex) rightTurns++
           }
-          pts = Math.round((rightTurns / payload.turns.length) * maxPoints)
+          pts = roundPoints((rightTurns / payload.turns.length) * maxPoints)
           isCorrect = rightTurns >= Math.ceil(payload.turns.length * 0.6)
         } else if (rawAns.completed) {
           pts = maxPoints
@@ -200,6 +201,8 @@ export async function POST(
       }
     }
 
+    earnedPoints = roundPoints(earnedPoints)
+    totalPoints = roundPoints(totalPoints)
     const percentage =
       totalPoints > 0 ? Math.min(100, Math.round((earnedPoints / totalPoints) * 100)) : 0
     const gradeStatus = computeGradeStatus(percentage, exam.passPercent, exam.promotionPercent)

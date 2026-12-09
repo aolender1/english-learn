@@ -274,6 +274,51 @@ function buildTeacherNotesBlock(teacherNotes?: string): string {
 ${clean}\n`
 }
 
+type LanguageBand = "kids" | "transition" | "immersion"
+
+function getLanguagePolicy(levelId: CefrLevel): LanguageBand {
+  if (levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers") {
+    return "kids"
+  }
+  if (levelId === "a2-key" || levelId === "b1-preliminary") {
+    return "transition"
+  }
+  return "immersion"
+}
+
+function buildLanguagePolicyBlock(levelId: CefrLevel): string {
+  const band = getLanguagePolicy(levelId)
+  if (band === "kids") {
+    return `\nLANGUAGE POLICY (YOUNG LEARNERS — BILINGUAL SUPPORT):
+- Student-facing instructions ("prompt" in matching/word-scramble/pronunciation) and clues may use friendly Spanish so young children immediately understand the task.
+- All English sentences and options must stay simple and natural.
+- Explanations MUST be bilingual: short English rule followed by ' 🇪🇸 En español: ' and a warm, child-friendly Spanish explanation.\n`
+  }
+  if (band === "transition") {
+    return `\nLANGUAGE POLICY (TRANSITION LEVEL — ENGLISH PROMPTS + OPTIONAL SPANISH HINTS):
+- ALL student-facing prompts, task instructions, stems, checklists, and questions MUST be written STRICTLY in English (NEVER write Spanish instructions like "Ordená...", "Conectá...", or "Traducí al inglés:").
+- "explanation" MUST be written in clear, pedagogical English.
+- Only "hint" / "spanish_clue" (or optional short translation metadata) may include a brief Spanish clue to support the learner's transition to full English.\n`
+  }
+  return `\nLANGUAGE POLICY (UPPER LEVEL — 100% ENGLISH IMMERSION):
+- ALL student-facing prompts, task instructions, hints, checklists, questions, and explanations MUST be written 100% in English.
+- Do NOT write Spanish instructions, Spanish hints, or ' 🇪🇸 En español: ' summaries in prompts, hints, checklists, or explanations.
+- Only pure dictionary metadata fields (like "spanish_translation" or flashcard "back"/"example_es") should contain Spanish.\n`
+}
+
+function buildRealismAndLevelBlock(levelId: CefrLevel, levelCode: string): string {
+  const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
+  const kidsCap =
+    levelId === "pre-a1-starters"
+      ? `\n- PRE A1 STARTERS HARD CAP: Every single sentence MUST be ultra-short and simple (strictly 4 to 7 words max). NEVER write long compound clauses or 10+ word sentences.`
+      : ""
+  return `\nQUALITY & REALISM RULES (MANDATORY):
+- Realistic Context: Every sentence MUST reflect a plausible, modern, real-life situation (e.g., ordering coffee, talking to a coworker, texting a friend, traveling, shopping — or realistic everyday family, school, pets, and hobbies for young learners).
+- Avoid "Textbook" Nonsense: Do NOT generate absurd, surreal, or unnatural sentences (e.g., "The purple elephant drinks milk on Tuesday" or "An elephant is under the table"). Every scenario must make logical real-world sense.
+- Self-Contained Meaning: Each sentence must contain enough clear context so the learner understands why the word or grammar structure is used without needing extra explanation.
+- Strict CEFR Level & Length: Adapt vocabulary and grammar strictly to CEFR ${levelCode} (${profile.name}) — ${profile.sentenceLength} (max ${profile.maxWords} words). ${profile.syntaxRules}${kidsCap}\n`
+}
+
 function buildMultipleChoicePrompt(
   count: number,
   levelId: CefrLevel,
@@ -288,11 +333,12 @@ function buildMultipleChoicePrompt(
   const isPhonetics = slug.includes("phonetics") || slug.includes("pronunciation")
 
   const sampleWordList = sampleWords.slice(0, 15).map((w) => w.english).join(", ")
-  const isYoungLearner =
-    levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
 
   if (isPhonetics) {
     return `You are a master Cambridge English phonetics author creating practice material for CEFR ${levelCode} (${profile.name}).
@@ -300,46 +346,37 @@ function buildMultipleChoicePrompt(
 TOPIC: "${topic.title}"
 FOCUS: "${topic.focus}"
 DESCRIPTION: "${topic.description}"
-LEVEL CONSTRAINT: ${profile.sentenceLength}. Designed for ${profile.ageGroup}.
-${theoryBlock}${dedupeBlock}${notesBlock}
+TARGET AUDIENCE: ${profile.ageGroup}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
 Create EXACTLY ${count} multiple-choice exercises testing pronunciation, phonetic sounds (IPA), syllable stress, vowel length, or sound discrimination suited for ${profile.name}.
 
 FORMAT REQUIREMENTS:
 - Exactly 4 options per question.
-- "prompt": The question or sentence with "______".
+- "prompt": Clear English question or realistic sentence with "______".
 - "options": Array of 4 strings.
 - "correct_answer_index": 0, 1, 2, or 3.
 - "explanation": ${
-      isYoungLearner
-        ? "Simple English phonetics tip followed by '🇪🇸 En español: ' explaining the sound in simple Spanish for children."
-        : "Clear, simple explanation of the pronunciation rule."
+      band === "kids"
+        ? "Simple English phonetics tip followed by ' 🇪🇸 En español: ' explaining the sound in simple Spanish for children."
+        : "Clear, natural explanation of the pronunciation rule strictly in English."
     }
 - "word": The target word.
 - "phonetic": IPA pronunciation.
-- "spanish_translation": Spanish translation or sound tip.
+- "spanish_translation": Brief Spanish gloss.
 - "difficulty": "easy" or "medium".
 
 Return ONLY a valid JSON array of ${count} objects matching the schema.`
   }
 
-  const explanationInstruction = isYoungLearner
-    ? `4. PEDAGOGICAL EXPLANATION (CRITICAL FOR YOUNG LEARNERS):
-   - Since these students are young children and beginners who are just starting with English, the explanation MUST BE DUAL-LANGUAGE (Simple English rule + Clear Spanish explanation):
-   - Structure: Short English rule sentence, followed by "🇪🇸 En español: " with a simple explanation in Spanish explaining WHY it is correct.
-   - Example: "Use 'is' with singular third-person subjects. 🇪🇸 En español: Usamos 'is' porque 'The cat' es un solo animal."
-   - Example: "Use 'an' before words that start with a vowel sound. 🇪🇸 En español: Usamos 'an' porque 'orange' comienza con sonido de vocal."
-   - Example: "Use 'played' for actions finished in the past. 🇪🇸 En español: Usamos 'played' porque la oración dice 'yesterday' (ayer)."
-   - Keep the Spanish explanation warm, simple, and direct so a beginner child instantly understands.`
-    : `4. PEDAGOGICAL EXPLANATION:
-   - Provide a clear, friendly grammatical explanation in English explaining why the correct option is right and why the other 3 fail the grammar rule.`
+  const explanationInstruction =
+    band === "kids"
+      ? `4. PEDAGOGICAL EXPLANATION (BILINGUAL FOR YOUNG LEARNERS):
+   - Structure: Short English rule sentence, followed by " 🇪🇸 En español: " with a warm, simple explanation in Spanish explaining WHY it is correct.`
+      : `4. PEDAGOGICAL EXPLANATION (STRICTLY IN ENGLISH):
+   - Provide a clear, concise grammatical explanation strictly in English explaining why the correct option is right and why the distractors fail.`
 
   return `You are an expert Cambridge English exam author creating practice exercises for CEFR ${levelCode} (${profile.name}).
-${
-  isYoungLearner
-    ? `IMPORTANT: This is for YOUNG LEARNERS (Beginner Children). Every "explanation" MUST be bilingual with an English rule and a Spanish explanation starting with "🇪🇸 En español: ".`
-    : ""
-}
 
 TOPIC DETAILS:
 - Topic Title: "${topic.title}"
@@ -347,34 +384,30 @@ TOPIC DETAILS:
 - Description: "${topic.description}"
 - Level: CEFR ${levelCode} (${profile.name})
 - Target Audience: ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
-STRICT LEVEL & SENTENCE LENGTH RULES:
-1. SENTENCE LENGTH: ${profile.sentenceLength}.
-   ${profile.syntaxRules}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
+EXERCISE DESIGN RULES:
+1. UNAMBIGUOUS CONTEXT: The sentence MUST contain crystal-clear real-life cues so ONLY ONE option is logically and grammatically valid.
 
-2. UNAMBIGUOUS CONTEXT: The sentence MUST contain crystal-clear cues so that ONLY ONE answer is logically and grammatically valid.
-   - For ${profile.name}, ensure the sentence is immediately clear and NOT convoluted.
-
-3. FOUR BALANCED OPTIONS:
-   - Exactly 4 distinct choices (1 correct answer + 3 realistic distractors representing typical learner mistakes for this level).
+2. FOUR BALANCED OPTIONS:
+   - Exactly 4 distinct choices (1 correct answer + 3 realistic distractors representing typical learner mistakes for CEFR ${levelCode}).
 
 ${explanationInstruction}
 
-5. SAMPLE VOCABULARY TO USE (NATURALLY):
+3. SAMPLE VOCABULARY TO USE (NATURALLY):
    - ${sampleWordList || "everyday basic vocabulary"}
 
-6. OUTPUT FORMAT:
-   - "prompt": The sentence with "______" where the blank goes.
+4. OUTPUT FORMAT:
+   - "prompt": Realistic English sentence with "______" where the blank goes.
    - "options": Array of 4 strings.
    - "correct_answer_index": Integer (0, 1, 2, or 3).
    - "explanation": ${
-     isYoungLearner
+     band === "kids"
        ? "MANDATORY BILINGUAL: Short English rule sentence followed by ' 🇪🇸 En español: ' with a simple Spanish explanation for children."
-       : "Grammatical explanation in English."
+       : "Clear grammatical explanation strictly in English (no Spanish)."
    }
    - "word": The tested word/target item.
    - "phonetic": IPA pronunciation.
-   - "spanish_translation": Spanish translation.
+   - "spanish_translation": Brief Spanish gloss.
    - "difficulty": "easy" or "medium".
 
 Generate EXACTLY ${count} distinct exercises.
@@ -392,13 +425,30 @@ function buildOpenResponsePrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
-  const isYoungLearner =
-    levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
 
-  return `You are an expert Cambridge English author designing interactive OPEN-ENDED WRITING exercises for Spanish-speaking learners at CEFR ${levelCode} (${profile.name}).
+  const formatsInstruction =
+    band === "kids"
+      ? `Alternate naturally across these formats (keep every sentence 4–8 words max for Starters/Movers):
+1. Simple Spanish → English translation (e.g., 'Traducí al inglés: "El libro está sobre la mesa."').
+2. Short fill-in-the-blank with cue in parentheses (e.g., 'My sister ______ (like) apples.').
+3. Short rewrite (e.g., 'Write the negative: "He has a bike."').`
+      : band === "transition"
+      ? `Alternate naturally across these ENGLISH-ONLY formats (never write Spanish translation prompts unless teacher observations request it):
+1. Sentence transformation / rewrite in English (e.g., 'Rewrite in the past simple using "yesterday": "Tom plays football after school."').
+2. Contextual open fill-in-the-blank with cue in parentheses (e.g., 'While I ______ (walk) home, it started to rain.').
+3. Error correction or question formation in English (e.g., 'Ask a question for the answer: "She arrived at 8 p.m."').`
+      : `Alternate naturally across these 100% ENGLISH formats:
+1. Key word transformation / sentence rewrite (e.g., 'Rewrite starting with "Seldom": "We rarely see such dedication at work."').
+2. Contextual open gap-fill with base cue (e.g., 'Had the train arrived earlier, we ______ (not / miss) the meeting.').
+3. Register/error correction or clause combining in realistic workplace, travel, or everyday conversation.`
+
+  return `You are an expert Cambridge English author designing interactive OPEN-ENDED WRITING exercises for CEFR ${levelCode} (${profile.name}).
 
 TOPIC DETAILS:
 - Topic Title: "${topic.title}"
@@ -406,31 +456,32 @@ TOPIC DETAILS:
 - Description: "${topic.description}"
 - Level: CEFR ${levelCode} (${profile.name})
 - Target Audience: ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
-STRICT LEVEL & LENGTH RULES:
-- ${profile.sentenceLength}.
-- ${profile.syntaxRules}
-
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
-Create EXACTLY ${count} varied open-response exercises (NO multiple-choice options) that force active English production around "${topic.focus}".
-Alternate naturally across these 3 formats:
-1. Sentence transformation / rewrite (e.g., 'Rewrite in past simple: "Tom plays football every day." (Use: yesterday)' or 'Report this: Mia said, "I am tired."').
-2. Spanish → English translation (e.g., 'Traducí al inglés: "Ayer jugamos al fútbol en el parque."').
-3. Open fill-in-the-blank with cue in parentheses (e.g., 'Yesterday, Tom ______ (play) football in the park.'). Note: use "______" ONLY when asking to fill a single missing word/verb form with a clear cue in parentheses.
+Create EXACTLY ${count} varied open-response exercises (NO multiple-choice options) that require active English production around "${topic.focus}".
+${formatsInstruction}
 
 REQUIREMENTS FOR EVERY ITEM:
-- "prompt": Clear instruction + sentence in English (or Spanish if translation). Never include A/B/C/D options.
-- "expected_answer": The best canonical English response (for blanks, ONLY the missing word/phrase; for translations/rewrites, the full English sentence).
-- "acceptable_answers": Array of 2 to 3 valid alternative English answers (e.g., contractions like "don't" vs "do not", optional "that", or full sentence when prompt has "______").
-- "hint": A concise, helpful hint in Spanish (max 12 words) that nudges without giving away the answer.
+- "prompt": ${
+    band === "kids"
+      ? "Clear instruction + sentence (English fill-in/rewrite, or Spanish when translation). Never include A/B/C/D options."
+      : "Clear instruction + sentence STRICTLY IN ENGLISH. Never include A/B/C/D options or Spanish prose."
+  }
+- "expected_answer": The best canonical English response (for blanks, ONLY the missing word/phrase; for rewrites, the full English sentence).
+- "acceptable_answers": Array of 2 to 3 valid alternative English answers (e.g., contractions like "don't" vs "do not", or full sentence when prompt has "______").
+- "hint": ${
+    band === "immersion"
+      ? "A concise grammar/structure clue STRICTLY IN ENGLISH (max 10 words) — NEVER write Spanish here."
+      : "A concise, helpful hint in Spanish (max 12 words) that nudges without giving away the answer."
+  }
 - "explanation": ${
-    isYoungLearner
-      ? "MANDATORY BILINGUAL: Short English rule sentence followed by ' 🇪🇸 En español: ' with a warm, simple Spanish explanation."
-      : "Clear grammatical explanation in English plus a short ' 🇪🇸 En español: ' note on the key rule."
+    band === "kids"
+      ? "MANDATORY BILINGUAL: Short English rule sentence followed by ' 🇪🇸 En español: ' with a simple Spanish explanation."
+      : "Clear grammatical explanation strictly in English."
   }
 - "word": Key English target word or structure tested.
 - "phonetic": IPA pronunciation of the key word.
-- "spanish_translation": Spanish translation of the target sentence or word.
+- "spanish_translation": Brief Spanish gloss of the target expression.
 - "difficulty": "easy", "medium", or "hard".
 
 SAMPLE VOCABULARY TO WEAVE IN NATURALLY:
@@ -451,25 +502,36 @@ function buildFlashcardPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
 
-  return `You are a Cambridge English curriculum designer creating interactive FLASHCARDS for Spanish-speaking learners at CEFR ${levelCode} (${profile.name}).
+  return `You are a Cambridge English curriculum designer creating interactive FLASHCARDS for CEFR ${levelCode} (${profile.name}).
 
 TOPIC: "${topic.title}"
 FOCUS: "${topic.focus}"
 TARGET AUDIENCE: ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
 Create EXACTLY ${count} distinct study flashcards teaching high-value words, chunks, or short pattern phrases tied directly to "${topic.title}".
-- "prompt": Concise study cue or card title (e.g. 'Flashcard: "${topic.title}" — key expression').
+- "prompt": ${
+    band === "kids"
+      ? `Concise study cue (e.g. 'Flashcard: "${topic.title}"').`
+      : `Concise English study cue (e.g. 'Vocabulary card: key expression').`
+  }
 - "front": Short English word or natural phrase on the front of the card (1 to 6 words).
 - "back": Natural Spanish translation or clear meaning on the back.
-- "example_en": Short natural English example sentence (${profile.sentenceLength}).
+- "example_en": Realistic, modern English example sentence (${profile.sentenceLength}).
 - "example_es": Natural Spanish translation of the example sentence.
 - "phonetic": Accurate IPA transcription of "front".
-- "explanation": Short Spanish tip explaining when/how to use this item.
+- "explanation": ${
+    band === "kids"
+      ? "Short bilingual EN + ' 🇪🇸 En español: ' usage tip."
+      : "Concise usage note strictly in English."
+  }
 - "word": Main English keyword.
 - "difficulty": "easy" or "medium".
 
@@ -488,31 +550,48 @@ function buildMatchPairsPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
 
   return `You are a Cambridge English game author creating interactive MATCH-THE-PAIRS exercises for CEFR ${levelCode} (${profile.name}).
 
 TOPIC: "${topic.title}"
 FOCUS: "${topic.focus}"
 TARGET AUDIENCE: ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
-Create EXACTLY ${count} distinct matching puzzles. Each puzzle has 4 or 5 UNAMBIGUOUS pairs where every left item matches ONLY ONE right item.
-Vary the pair style appropriately for the topic:
+Create EXACTLY ${count} distinct matching puzzles. Each puzzle has 4 or 5 UNAMBIGUOUS pairs where every left item matches ONLY ONE right item in a realistic context.
+${
+  band === "immersion"
+    ? `Use ONLY English pairs:
+- "grammar": Base/cue/collocation ↔ target form (e.g. "insist" ↔ "on paying", "look forward" ↔ "to meeting you").
+- "sentence_halves": Realistic sentence starter ↔ natural grammatical ending applying "${topic.focus}".`
+    : `Vary the pair style appropriately for the topic:
 - "en_es": English word/phrase ↔ Spanish translation (great for vocabulary and starters).
-- "grammar": Base/pronoun/cue ↔ target form (e.g. "I" ↔ "am", "go (past)" ↔ "went", "a" ↔ "cat").
-- "sentence_halves": Logical sentence starter ↔ natural ending applying "${topic.focus}".
+- "grammar": Base/pronoun/cue ↔ target form (e.g. "I" ↔ "am", "go (past)" ↔ "went").
+- "sentence_halves": Logical sentence starter ↔ natural ending applying "${topic.focus}".`
+}
 
 REQUIREMENTS:
-- "prompt": Clear short instruction in Spanish (e.g. "Conectá cada palabra con su traducción" or "Uní el sujeto con la forma correcta").
-- "pair_kind": "en_es" | "grammar" | "sentence_halves".
+- "prompt": ${
+    band === "kids"
+      ? `Clear short instruction in Spanish (e.g. "Conectá cada palabra con su significado" or "Uní cada sujeto con su verbo").`
+      : `Clear short instruction STRICTLY IN ENGLISH (e.g. "Match each sentence starter with its logical ending" or "Match each cue with the correct form").`
+  }
+- "pair_kind": ${band === "immersion" ? `"grammar" | "sentence_halves".` : `"en_es" | "grammar" | "sentence_halves".`}
 - "pairs": Array of 4 or 5 objects with { "left": "...", "right": "...", "emoji": "optional single emoji" }. Every left and right MUST be unique within the puzzle.
-- "explanation": Clear rule summary (bilingual EN + '🇪🇸 En español:' for Young Learners).
+- "explanation": ${
+    band === "kids"
+      ? "Bilingual rule summary: short English note + ' 🇪🇸 En español: ' simple explanation."
+      : "Clear rule summary strictly in English."
+  }
 - "word": Main English keyword.
 - "phonetic": IPA of the keyword.
-- "spanish_translation": Brief Spanish summary of the puzzle.
+- "spanish_translation": Brief Spanish gloss.
 - "difficulty": "easy" or "medium".
 
 SAMPLE VOCABULARY: ${sampleWordList || "everyday useful vocabulary"}
@@ -530,31 +609,45 @@ function buildWordScramblePrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
-  const isYoungLearner =
-    levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
+  const wordRange =
+    levelId === "pre-a1-starters"
+      ? "4 to 7 words MAX"
+      : band === "kids"
+      ? "5 to 8 words"
+      : "6 to 12 words"
 
   return `You are a Cambridge English author creating WORD SCRAMBLE (sentence-ordering tile) exercises for CEFR ${levelCode} (${profile.name}).
 
 TOPIC: "${topic.title}"
 FOCUS: "${topic.focus}"
-LEVEL CONSTRAINT: ${profile.sentenceLength}. ${profile.syntaxRules}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
-Create EXACTLY ${count} distinct sentence-building puzzles testing word order and grammar for "${topic.title}".
-- Each target sentence MUST have ONLY ONE natural grammatical word order (avoid ambiguous adverb placement that allows multiple valid orders).
-- Keep ${isYoungLearner ? "4 to 8 words" : "6 to 12 words"} per target sentence.
+Create EXACTLY ${count} distinct, realistic sentence-building puzzles testing word order and grammar for "${topic.title}".
+- Each target sentence MUST have ONLY ONE natural grammatical word order (avoid optional time/frequency adverbs that can sit in multiple positions).
+- Keep strictly ${wordRange} per target sentence.
 
 REQUIREMENTS:
-- "prompt": Short Spanish instruction (e.g. "Ordená las palabras para armar la oración correcta").
-- "target_sentence": Complete, properly punctuated English sentence.
-- "spanish_clue": Natural Spanish translation of the target sentence so the student knows the exact intended meaning.
+- "prompt": ${
+    band === "kids"
+      ? `Short Spanish instruction (e.g. "Ordená las palabras para armar la oración correcta").`
+      : `Short instruction STRICTLY IN ENGLISH (e.g. "Put the words in the correct order to form a sentence"). NEVER write Spanish here.`
+  }
+- "target_sentence": Complete, realistic, properly punctuated English sentence.
+- "spanish_clue": ${
+    band === "immersion"
+      ? `Brief English meaning/context clue (1 short phrase in English, or empty string ""). NEVER write Spanish here.`
+      : `Natural Spanish translation of the target sentence so the student knows the intended meaning.`
+  }
 - "explanation": ${
-    isYoungLearner
-      ? "Short English word-order rule + ' 🇪🇸 En español: ' explanation."
-      : "Clear English word-order explanation + short ' 🇪🇸 En español: ' note."
+    band === "kids"
+      ? "Short English word-order rule + ' 🇪🇸 En español: ' simple explanation."
+      : "Clear word-order explanation strictly in English (no Spanish)."
   }
 - "word": Key English word in the sentence.
 - "phonetic": IPA of the key word.
@@ -575,25 +668,44 @@ function buildPronunciationPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 15).map((w) => `${w.english} (${w.spanish})`).join(", ")
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
 
-  return `You are an English pronunciation & phonetics coach creating SPEAK-ALOUD PRONUNCIATION exercises for Spanish-speaking learners at CEFR ${levelCode} (${profile.name}).
+  return `You are an English pronunciation & phonetics coach creating SPEAK-ALOUD PRONUNCIATION exercises for CEFR ${levelCode} (${profile.name}).
 
 TOPIC: "${topic.title}"
 FOCUS: "${topic.focus}"
 TARGET AUDIENCE: ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
-Create EXACTLY ${count} distinct speaking & pronunciation drills (mix single tricky words and short natural phrases/sentences using "${topic.title}").
-- "prompt": Short encouraging Spanish instruction (e.g. "Escuchá y pronunciá en voz alta").
-- "target_phrase": The English word, phrase, or short sentence to pronounce (${profile.sentenceLength}).
+Create EXACTLY ${count} distinct speaking & pronunciation drills (mix useful vocabulary and realistic short everyday phrases using "${topic.title}").
+- "prompt": ${
+    band === "kids"
+      ? `Short encouraging Spanish instruction (e.g. "Escuchá y pronunciá en voz alta").`
+      : `Short encouraging instruction STRICTLY IN ENGLISH (e.g. "Listen and pronounce the phrase clearly").`
+  }
+- "target_phrase": The English word or realistic phrase to pronounce (${profile.sentenceLength}).
 - "phonetic": Clear IPA transcription of the target phrase/word.
 - "spanish_meaning": Natural Spanish translation.
-- "focus_sound": The key phonetic contrast or stress pattern (e.g. "Sonido /θ/ con lengua entre dientes", "Terminación -ed /t/", "Vocal larga /iː/").
-- "slow_tips_es": Practical 1-sentence articulation tip in Spanish for Spanish speakers.
-- "explanation": Short bilingual tip reinforcing both sound and usage.
+- "focus_sound": ${
+    band === "immersion"
+      ? `Key phonetic contrast or stress pattern in English (e.g. "Dental fricative /θ/ vs /t/", "Word stress on second syllable").`
+      : `Key phonetic contrast or stress pattern (e.g. "Sonido /θ/ con lengua entre dientes", "Terminación -ed /t/").`
+  }
+- "slow_tips_es": ${
+    band === "immersion"
+      ? "Practical 1-sentence articulation tip STRICTLY IN ENGLISH."
+      : "Practical 1-sentence articulation tip in Spanish for Spanish speakers."
+  }
+- "explanation": ${
+    band === "kids"
+      ? "Short bilingual tip reinforcing both sound and usage + ' 🇪🇸 En español: '."
+      : "Concise phonetic and usage tip strictly in English."
+  }
 - "word": Main keyword.
 - "difficulty": "easy" or "medium".
 
@@ -614,11 +726,16 @@ function buildCambridgeReadingPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 12).map((w) => w.english).join(", ")
-  const isYoungLearner =
-    levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
+  const explanationRule =
+    band === "kids"
+      ? "Short English reason + ' 🇪🇸 En español: ' explanation citing the exact clue in the text."
+      : "Clear pedagogical explanation strictly in English citing the exact clue in the text."
 
   const artifactGuide = `ARTIFACT TYPES ("artifact_type"):
 - "phone_sms": Mobile text/chat message (use "sender" e.g. "Mum" or "Nicola", "recipient" optional, "body" with the exact message).
@@ -629,7 +746,7 @@ function buildCambridgeReadingPrompt(
 
   if (hasImages && captureMode === "digitize") {
     return `You are a Cambridge English exam digitization specialist converting the attached book page image(s) into interactive digital Reading exercises for CEFR ${levelCode} (${profile.name}).
-${notesBlock}
+${languageBlock}${notesBlock}
 CRITICAL TASK — DIGITIZE THE ORIGINAL PAGE:
 - Carefully read EVERY Reading question visible in the attached image(s) (messages, emails, signs, blurbs, and their A/B/C or A/B/C/D options).
 - Preserve the EXACT English wording of the stimulus text, question stem (if any, e.g. "This film is"), and answer options A/B/C/D shown in the image(s) — do NOT invent different texts or skip questions that are clearly readable.
@@ -650,14 +767,10 @@ OUTPUT FIELDS FOR EACH EXTRACTED QUESTION:
 - "prompt": concise student instruction in English (e.g. "Read the message and choose the correct answer.").
 - "options": array of 3 or 4 option strings WITHOUT leading "A ", "B ", "C " letters.
 - "correct_answer_index": 0-based index of the single correct option.
-- "explanation": ${
-      isYoungLearner
-        ? "Short English reason + ' 🇪🇸 En español: ' explanation citing the exact clue in the text."
-        : "Clear explanation in English + ' 🇪🇸 En español: ' explaining why the correct option matches the text and why distractors fail."
-    }
+- "explanation": ${explanationRule}
 - "word": key vocabulary word from the text.
 - "phonetic": IPA of the key word.
-- "spanish_translation": Spanish translation of the key word.
+- "spanish_translation": Brief Spanish gloss of the key word.
 - "difficulty": "easy", "medium", or "hard".
 
 Return ONLY a valid JSON array containing every extracted question.`
@@ -667,11 +780,12 @@ Return ONLY a valid JSON array containing every extracted question.`
     return `You are a Cambridge English exam author creating ORIGINAL interactive Reading exercises inspired by the attached Cambridge Trainer book screenshot(s) for CEFR ${levelCode} (${profile.name}).
 
 TOPIC CONTEXT: "${topic.title}" (${topic.focus})
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK — GENERATE ${count} ORIGINAL SIMILAR EXERCISES:
 - Study the format, CEFR level, text length, visual artifact style (SMS, email, notice, blurb), and subtle distractor logic in the attached image(s).
 - Create EXACTLY ${count} BRAND-NEW, realistic Cambridge Reading items (different names, places, and scenarios — never copy the exact texts in the photo) matching the same style and aligned where natural with "${topic.title}".
 - Each item must have 3 distinct options (Cambridge Part 1 style) with subtle paraphrased distractors where ONLY ONE option is unambiguously true.
+- "explanation": ${explanationRule}
 
 ${artifactGuide}
 
@@ -684,12 +798,12 @@ TOPIC DETAILS:
 - Topic Title: "${topic.title}"
 - Focus: "${topic.focus}"
 - Level: CEFR ${levelCode} (${profile.name}) — ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
 Create EXACTLY ${count} authentic Cambridge Reading Part 1/2 style exercises weaving in "${topic.title}" naturally.
 Vary "artifact_type" across "phone_sms", "email", "sign_notice", and "ad_blurb" so the practice feels like a real Cambridge exam booklet.
 - Each item has a realistic short English text ("body") and 3 subtly paraphrased A/B/C options ("options", WITHOUT "A/B/C" prefixes) where ONLY ONE option accurately reflects the text.
-- Explanation must explain why the right answer paraphrases the text and why the distractors are wrong (include ' 🇪🇸 En español: ' summary).
+- "explanation": ${explanationRule}
 - Sample vocabulary: ${sampleWordList || "everyday useful vocabulary"}.
 
 ${artifactGuide}
@@ -710,21 +824,25 @@ function buildCambridgeWritingPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 12).map((w) => w.english).join(", ")
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
   const defaultMinWords =
-    levelId === "b1-preliminary" ? 90 : levelId === "b2-first" || levelId === "c1-advanced" ? 140 : 45
+    levelId === "b1-preliminary" ? 90 : levelId === "b2-first" || levelId === "c1-advanced" || levelId === "c2-proficiency" ? 140 : 45
   const defaultMaxWords =
-    levelId === "b1-preliminary" ? 115 : levelId === "b2-first" || levelId === "c1-advanced" ? 190 : 75
+    levelId === "b1-preliminary" ? 115 : levelId === "b2-first" || levelId === "c1-advanced" || levelId === "c2-proficiency" ? 190 : 75
 
   if (hasImages && captureMode === "digitize") {
     return `You are a Cambridge English exam digitization specialist converting the attached Writing book page image(s) into structured interactive Writing tasks for CEFR ${levelCode} (${profile.name}).
-${notesBlock}
+${languageBlock}${notesBlock}
 TASK — DIGITIZE THE WRITING TASK(S) FROM THE PAGE:
 - Read every Writing prompt/email/story stimulus and marginal annotations in the attached image(s).
-- Preserve the EXACT stimulus wording, sender/title, word limits ("min_words"/"max_words"), and every handwritten/callout point inside "annotations" and "checklist".
+- Preserve the EXACT stimulus wording, sender/title, word limits ("min_words"/"max_words"), and every handwritten/callout point inside "annotations" and "checklist" (${band === "kids" ? "Spanish or bilingual checklist" : "checklist STRICTLY IN ENGLISH"}).
 - Write a helpful CEFR ${levelCode} "model_answer" satisfying all checklist points within the word limits.
+- "explanation": ${band === "kids" ? "Short English + ' 🇪🇸 En español: ' writing tip." : "Clear Cambridge Writing tips strictly in English."}
 - Set "task_kind" to one of "email", "story", "article", "essay", or "review".
 
 Return ONLY a valid JSON array matching the schema.`
@@ -737,20 +855,28 @@ TOPIC DETAILS:
 - Focus: "${topic.focus}"
 - Level: CEFR ${levelCode} (${profile.name}) — ${profile.ageGroup}
 - Recommended word range: ${defaultMinWords} to ${defaultMaxWords} words
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 TASK:
 Create EXACTLY ${count} authentic Cambridge Writing tasks (${hasImages ? "inspired by the attached book screenshot style/format, with brand-new scenarios" : "realistic email/story/article/review/essay prompts"}) that naturally invite the student to use "${topic.title}".
 - "part_label": e.g. "Writing Part 1" or "Writing Part 2".
 - "task_kind": one of "email", "story", "article", "essay", "review".
-- "stimulus_title": short title/subject (e.g. "Email from your English friend Sam").
+- "stimulus_title": short English title/subject (e.g. "Email from your English friend Sam").
 - "stimulus_sender": optional sender name for emails.
-- "stimulus_body": authentic prompt or friend's email to reply to.
-- "annotations": 2 to 4 concise handwritten-style marginal notes (in English) pointing to parts of the email (e.g. "Say which day works best", "Explain why").
-- "checklist": 3 to 4 actionable bullet points in Spanish telling the student what to include.
+- "stimulus_body": authentic English prompt or friend's email to reply to.
+- "annotations": 2 to 4 concise handwritten-style marginal notes in English pointing to parts of the email (e.g. "Say which day works best", "Explain why").
+- "checklist": ${
+    band === "kids"
+      ? "3 to 4 actionable bullet points in Spanish telling the student what to include."
+      : "3 to 4 actionable bullet points STRICTLY IN ENGLISH telling the student what to include."
+  }
 - "min_words": integer (${defaultMinWords} recommended unless level/mode differs).
 - "max_words": integer (${defaultMaxWords} recommended).
 - "model_answer": realistic CEFR ${levelCode} sample answer strictly within [min_words, max_words].
-- "explanation": clear tips in English + ' 🇪🇸 En español: ' on register, connectors, and target grammar ("${topic.title}").
+- "explanation": ${
+    band === "kids"
+      ? `Clear tips in English + ' 🇪🇸 En español: ' on register, connectors, and target grammar ("${topic.title}").`
+      : `Clear Cambridge Writing tips STRICTLY IN ENGLISH on register, connectors, and target grammar ("${topic.title}").`
+  }
 - Sample vocabulary: ${sampleWordList || "everyday communication"}.
 
 Return ONLY a valid JSON array of ${count} objects matching the schema.`
@@ -769,9 +895,12 @@ function buildCambridgeListeningPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 12).map((w) => w.english).join(", ")
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
 
   const mediaHint = listening?.inlineAudio
     ? `ATTACHED AUDIO: Carefully listen to the attached audio recording/file. Base every comprehension question AND "transcript" strictly on what is actually spoken in the audio.`
@@ -789,7 +918,7 @@ TOPIC DETAILS:
 - Topic Title: "${topic.title}"
 - Focus: "${topic.focus}"
 - Level: CEFR ${levelCode} (${profile.name}) — ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 ${mediaHint}
 ${hasImages ? "BOOK IMAGE(S) ATTACHED: If Listening questions appear on the attached book page, preserve them accurately." : ""}
 
@@ -802,8 +931,16 @@ Create EXACTLY ${count} Listening exercise item(s). Each Listening item represen
   - "prompt": clear comprehension question in English.
   - "options": array of 3 plausible options (Cambridge A/B/C style WITHOUT leading letters "A ", "B ", "C ").
   - "correct_answer_index": 0, 1, or 2.
-  - "explanation": short clue in English + ' 🇪🇸 En español: ' citing what the speaker says.
-- "explanation": overall listening tip in Spanish + English.
+  - "explanation": ${
+      band === "kids"
+        ? "short clue in English + ' 🇪🇸 En español: ' citing what the speaker says."
+        : "short clue STRICTLY IN ENGLISH citing what the speaker says."
+    }
+- "explanation": ${
+    band === "kids"
+      ? "overall listening tip in English + ' 🇪🇸 En español: '."
+      : "overall listening strategy tip STRICTLY IN ENGLISH."
+  }
 - "word": key listening vocabulary word.
 - Sample vocabulary: ${sampleWordList || "everyday spoken English"}.
 
@@ -824,16 +961,19 @@ function buildCambridgeSpeakingPrompt(
 ): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
   const sampleWordList = sampleWords.slice(0, 12).map((w) => w.english).join(", ")
+  const band = getLanguagePolicy(levelId)
   const theoryBlock = buildTheoryContextBlock(topic, levelId)
   const dedupeBlock = buildAntiDuplicateBlock(existingPrompts)
   const notesBlock = buildTeacherNotesBlock(teacherNotes)
+  const realismBlock = buildRealismAndLevelBlock(levelId, levelCode)
+  const languageBlock = buildLanguagePolicyBlock(levelId)
   const speakingMode = speaking?.speakingMode ?? "guided_choices"
 
   if (speakingMode === "photo_discussion") {
     return `You are a Cambridge English Speaking Part 2 examiner preparing an interactive Photo Discussion task for CEFR ${levelCode} (${profile.name}).
 
 TOPIC CONTEXT: "${topic.title}" (${topic.focus})
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 ${
   hasImages
     ? `ATTACHED PHOTOGRAPH / BOOK PAGE: Carefully analyze EVERYTHING visible in the attached image(s): the setting, number of people, clothing, ages, actions, objects, foreground/background details, and any "Remember" / tip boxes on the page.`
@@ -847,9 +987,13 @@ Create EXACTLY ${count} Cambridge Speaking Part 2 ("photo_discussion") exercise 
 - "prompt": clear instruction in English (e.g. "Look at the photograph. Describe who you see, where they are, and what they are doing.").
 - "visual_analysis": detailed factual description of every person, object, location, clothing, and activity in the photograph (used by the live AI examiner during voice conversation).
 - "remember_tips": array of 2 to 4 concise grammar/exam tips in English (like Cambridge's "Remember" box, e.g. "Use 'there is / there are' for things you see", "Use present continuous for actions").
-- "starter_phrases": array of 4 to 6 helpful spoken sentence starters (e.g. "In the middle of the photograph, there is...", "Behind the students, there are...").
+- "starter_phrases": array of 4 to 6 helpful spoken sentence starters in English (e.g. "In the middle of the photograph, there is...", "Behind the students, there are...").
 - "follow_up_questions": array of 3 to 5 engaging examiner questions about the photo + personal opinion.
-- "explanation": concise Spanish/English tip for how to structure a 1-minute Cambridge photo description.
+- "explanation": ${
+      band === "kids"
+        ? "concise English + ' 🇪🇸 En español: ' tip for how to structure a 1-minute photo description."
+        : "concise strategy tip STRICTLY IN ENGLISH for how to structure a 1-minute Cambridge photo description."
+    }
 - "word": key descriptive vocabulary word.
 - "difficulty": "easy", "medium", or "hard".
 
@@ -862,7 +1006,7 @@ TOPIC DETAILS:
 - Topic Title: "${topic.title}"
 - Focus: "${topic.focus}"
 - Level: CEFR ${levelCode} (${profile.name}) — ${profile.ageGroup}
-${theoryBlock}${dedupeBlock}${notesBlock}
+${theoryBlock}${realismBlock}${languageBlock}${dedupeBlock}${notesBlock}
 ${
   hasImages
     ? captureMode === "digitize"
@@ -880,15 +1024,23 @@ Create EXACTLY ${count} Speaking Part 1 exercise object(s). Each exercise contai
   - "question": spoken examiner question in natural CEFR ${levelCode} English.
   - "options": array of 3 possible spoken replies (1 completely natural, grammatically accurate answer + 2 flawed/off-topic/tense-mismatch distractors, WITHOUT "A/B/C" letters).
   - "correct_index": 0, 1, or 2 pointing to the single best spoken answer.
-  - "explanation": short English + ' 🇪🇸 En español: ' explanation of why that reply fits best.
-- "explanation": overall Speaking Part 1 tip in Spanish/English.
+  - "explanation": ${
+      band === "kids"
+        ? "short English + ' 🇪🇸 En español: ' explanation of why that reply fits best."
+        : "concise explanation STRICTLY IN ENGLISH of why that reply fits best."
+    }
+- "explanation": ${
+    band === "kids"
+      ? "overall Speaking Part 1 tip in English + ' 🇪🇸 En español: '."
+      : "overall Speaking Part 1 strategy tip STRICTLY IN ENGLISH."
+  }
 - "word": key conversational phrase/word.
 - Sample vocabulary: ${sampleWordList || "personal questions and everyday routines"}.
 
 Return ONLY a valid JSON array of ${count} object(s) matching the schema.`
 }
 
-function getMultipleChoiceSchema(isYoungLearner: boolean) {
+function getMultipleChoiceSchema(band: LanguageBand) {
   return {
     type: "ARRAY",
     items: {
@@ -899,9 +1051,10 @@ function getMultipleChoiceSchema(isYoungLearner: boolean) {
         correct_answer_index: { type: "INTEGER" },
         explanation: {
           type: "STRING",
-          description: isYoungLearner
-            ? "MANDATORY BILINGUAL: English explanation + ' 🇪🇸 En español: ' + Spanish reason."
-            : "Clear pedagogical grammatical explanation in English.",
+          description:
+            band === "kids"
+              ? "MANDATORY BILINGUAL: English explanation + ' 🇪🇸 En español: ' + Spanish reason."
+              : "Clear pedagogical grammatical explanation strictly in English.",
         },
         word: { type: "STRING" },
         phonetic: { type: "STRING" },
@@ -1373,7 +1526,15 @@ async function callWithFallback<T>(
   throw lastError instanceof Error ? lastError : new Error("Gemini call failed")
 }
 
-function validateMultipleChoiceExercises(raw: unknown): GeneratedExerciseItem[] {
+function countSentenceWords(text: string): number {
+  return text
+    .replace(/_{2,}/g, "word")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length
+}
+
+function validateMultipleChoiceExercises(raw: unknown, levelId?: CefrLevel): GeneratedExerciseItem[] {
   if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
   const results: GeneratedExerciseItem[] = []
 
@@ -1419,11 +1580,17 @@ function validateMultipleChoiceExercises(raw: unknown): GeneratedExerciseItem[] 
     })
   }
 
+  if (levelId === "pre-a1-starters" && results.length > 0) {
+    const shortItems = results.filter((r) => countSentenceWords(r.prompt) <= 10)
+    if (shortItems.length > 0) return shortItems
+  }
+
   return results
 }
 
-function validateOpenExercises(raw: unknown): GeneratedExerciseItem[] {
+function validateOpenExercises(raw: unknown, levelId?: CefrLevel): GeneratedExerciseItem[] {
   if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const band = levelId ? getLanguagePolicy(levelId) : "kids"
   const results: GeneratedExerciseItem[] = []
 
   for (const item of raw) {
@@ -1456,7 +1623,9 @@ function validateOpenExercises(raw: unknown): GeneratedExerciseItem[] {
       explanation:
         typeof item.explanation === "string" && item.explanation.trim()
           ? item.explanation.trim()
-          : "Respeta la estructura gramatical del tema.",
+          : band === "kids"
+          ? "Respeta la estructura gramatical del tema."
+          : "Follow the target grammar structure.",
       word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : expected.split(" ")[0] ?? "",
       phonetic: typeof item.phonetic === "string" ? item.phonetic.trim() : "",
       spanish_translation:
@@ -1514,8 +1683,9 @@ function validateFlashcardExercises(raw: unknown): GeneratedExerciseItem[] {
   return results
 }
 
-function validateMatchPairsExercises(raw: unknown): GeneratedExerciseItem[] {
+function validateMatchPairsExercises(raw: unknown, levelId?: CefrLevel): GeneratedExerciseItem[] {
   if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const band = levelId ? getLanguagePolicy(levelId) : "kids"
   const results: GeneratedExerciseItem[] = []
 
   for (const item of raw) {
@@ -1562,7 +1732,9 @@ function validateMatchPairsExercises(raw: unknown): GeneratedExerciseItem[] {
       explanation:
         typeof item.explanation === "string" && item.explanation.trim()
           ? item.explanation.trim()
-          : "Conectá cada elemento con su pareja correcta.",
+          : band === "kids"
+          ? "Conectá cada elemento con su pareja correcta."
+          : "Match each item with its correct pair.",
       word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : pairs[0].left,
       phonetic: typeof item.phonetic === "string" ? item.phonetic.trim() : "",
       spanish_translation:
@@ -1575,9 +1747,10 @@ function validateMatchPairsExercises(raw: unknown): GeneratedExerciseItem[] {
   return results
 }
 
-function validateWordScrambleExercises(raw: unknown): GeneratedExerciseItem[] {
+function validateWordScrambleExercises(raw: unknown, levelId?: CefrLevel): GeneratedExerciseItem[] {
   if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
-  const results: GeneratedExerciseItem[] = []
+  const band = levelId ? getLanguagePolicy(levelId) : "kids"
+  const collected: Array<{ item: GeneratedExerciseItem; tokenCount: number }> = []
 
   for (const item of raw) {
     if (!item || typeof item.target_sentence !== "string") continue
@@ -1589,37 +1762,50 @@ function validateWordScrambleExercises(raw: unknown): GeneratedExerciseItem[] {
     const prompt =
       typeof item.prompt === "string" && item.prompt.trim()
         ? item.prompt.trim()
-        : "Ordená las palabras para armar la oración correcta"
+        : band === "kids"
+        ? "Ordená las palabras para armar la oración correcta"
+        : "Put the words in the correct order to form a sentence."
 
-    results.push({
-      exercise_type: "word_scramble",
-      prompt,
-      options: [],
-      correct_answer_index: 0,
-      expected_answer: targetSentence,
-      hint: spanishClue || undefined,
-      payload: {
-        tokens,
-        targetSentence,
-        spanishClue: spanishClue || undefined,
+    collected.push({
+      tokenCount: rawTokens.length,
+      item: {
+        exercise_type: "word_scramble",
+        prompt,
+        options: [],
+        correct_answer_index: 0,
+        expected_answer: targetSentence,
+        hint: spanishClue || undefined,
+        payload: {
+          tokens,
+          targetSentence,
+          spanishClue: spanishClue || undefined,
+        },
+        explanation:
+          typeof item.explanation === "string" && item.explanation.trim()
+            ? item.explanation.trim()
+            : band === "kids"
+            ? `Oración correcta: "${targetSentence}"`
+            : `Correct sentence: "${targetSentence}"`,
+        word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : rawTokens[0] ?? "",
+        phonetic: typeof item.phonetic === "string" ? item.phonetic.trim() : "",
+        spanish_translation: band === "immersion" ? "" : spanishClue,
+        difficulty:
+          item.difficulty === "hard" ? "hard" : item.difficulty === "medium" ? "medium" : "easy",
       },
-      explanation:
-        typeof item.explanation === "string" && item.explanation.trim()
-          ? item.explanation.trim()
-          : `Oración correcta: "${targetSentence}"`,
-      word: typeof item.word === "string" && item.word.trim() ? item.word.trim() : rawTokens[0] ?? "",
-      phonetic: typeof item.phonetic === "string" ? item.phonetic.trim() : "",
-      spanish_translation: spanishClue,
-      difficulty:
-        item.difficulty === "hard" ? "hard" : item.difficulty === "medium" ? "medium" : "easy",
     })
   }
 
-  return results
+  if (levelId === "pre-a1-starters" && collected.length > 0) {
+    const shortItems = collected.filter((c) => c.tokenCount <= 8).map((c) => c.item)
+    if (shortItems.length > 0) return shortItems
+  }
+
+  return collected.map((c) => c.item)
 }
 
-function validatePronunciationExercises(raw: unknown): GeneratedExerciseItem[] {
+function validatePronunciationExercises(raw: unknown, levelId?: CefrLevel): GeneratedExerciseItem[] {
   if (!Array.isArray(raw)) throw new Error("Gemini response is not a JSON array")
+  const band = levelId ? getLanguagePolicy(levelId) : "kids"
   const results: GeneratedExerciseItem[] = []
 
   for (const item of raw) {
@@ -1633,7 +1819,9 @@ function validatePronunciationExercises(raw: unknown): GeneratedExerciseItem[] {
     const prompt =
       typeof item.prompt === "string" && item.prompt.trim()
         ? item.prompt.trim()
-        : `Escuchá y pronunciá: "${targetPhrase}"`
+        : band === "kids"
+        ? `Escuchá y pronunciá: "${targetPhrase}"`
+        : `Listen and pronounce: "${targetPhrase}"`
 
     results.push({
       exercise_type: "pronunciation",
@@ -1652,7 +1840,10 @@ function validatePronunciationExercises(raw: unknown): GeneratedExerciseItem[] {
       explanation:
         typeof item.explanation === "string" && item.explanation.trim()
           ? item.explanation.trim()
-          : slowTipsEs || `Pronunciá "${targetPhrase}" prestando atención a ${focusSound || "la entonación"}.`,
+          : slowTipsEs ||
+            (band === "kids"
+              ? `Pronunciá "${targetPhrase}" prestando atención a ${focusSound || "la entonación"}.`
+              : `Pronounce "${targetPhrase}" focusing on ${focusSound || "clear stress and intonation"}.`),
       word:
         typeof item.word === "string" && item.word.trim()
           ? item.word.trim()
@@ -2095,8 +2286,7 @@ async function generateSingleBatch(params: {
     listening,
     speaking,
   } = params
-  const isYoungLearner =
-    levelId === "pre-a1-starters" || levelId === "a1-movers" || levelId === "a2-flyers"
+  const band = getLanguagePolicy(levelId)
 
   let prompt: string
   let schema: unknown
@@ -2115,7 +2305,7 @@ async function generateSingleBatch(params: {
         teacherNotes,
       )
       schema = getOpenResponseSchema()
-      validator = validateOpenExercises
+      validator = (raw) => validateOpenExercises(raw, levelId)
       temperature = 0.55
       break
     case "flashcard":
@@ -2142,7 +2332,7 @@ async function generateSingleBatch(params: {
         teacherNotes,
       )
       schema = getMatchPairsSchema()
-      validator = validateMatchPairsExercises
+      validator = (raw) => validateMatchPairsExercises(raw, levelId)
       break
     case "word_scramble":
       prompt = buildWordScramblePrompt(
@@ -2155,7 +2345,7 @@ async function generateSingleBatch(params: {
         teacherNotes,
       )
       schema = getWordScrambleSchema()
-      validator = validateWordScrambleExercises
+      validator = (raw) => validateWordScrambleExercises(raw, levelId)
       break
     case "pronunciation":
       prompt = buildPronunciationPrompt(
@@ -2168,7 +2358,7 @@ async function generateSingleBatch(params: {
         teacherNotes,
       )
       schema = getPronunciationSchema()
-      validator = validatePronunciationExercises
+      validator = (raw) => validatePronunciationExercises(raw, levelId)
       break
     case "cambridge_reading":
       prompt = buildCambridgeReadingPrompt(
@@ -2245,8 +2435,8 @@ async function generateSingleBatch(params: {
         existingPrompts,
         teacherNotes,
       )
-      schema = getMultipleChoiceSchema(isYoungLearner)
-      validator = validateMultipleChoiceExercises
+      schema = getMultipleChoiceSchema(band)
+      validator = (raw) => validateMultipleChoiceExercises(raw, levelId)
       break
   }
 

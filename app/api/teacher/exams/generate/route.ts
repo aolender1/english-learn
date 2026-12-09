@@ -1,13 +1,27 @@
 import fs from "node:fs"
 import path from "node:path"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 
 import { getSessionUser, jsonError } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { exercises, topics as topicsTable } from "@/lib/db/schema"
-import type { ExamBlueprintRow, ExamQuestionSnapshot } from "@/lib/exam-types"
-import { isValidExerciseType, normalizeExercisePayload, type ExerciseType } from "@/lib/exercise-payloads"
-import { generateTopicExercisesDetailed, type ExerciseGenMode } from "@/lib/gemini"
+import {
+  normalizeExamOrigin,
+  roundPoints,
+  type ExamBlueprintRow,
+  type ExamQuestionSnapshot,
+} from "@/lib/exam-types"
+import {
+  EXERCISE_TYPE_LABELS,
+  isValidExerciseType,
+  normalizeExercisePayload,
+  type ExerciseType,
+} from "@/lib/exercise-payloads"
+import {
+  generateTopicExercisesDetailed,
+  type ExerciseGenMode,
+  type ListeningGenerationContext,
+} from "@/lib/gemini"
 import { cefrLevels, type CefrLevel } from "@/lib/question-bank"
 import { findTopic, type TopicDef, type TopicTheoryData } from "@/lib/topics"
 import { cumulativeVocabulary, parseVocabularyCsv, vocabularyFileNames, type VocabularyEntry } from "@/lib/vocabulary"
@@ -88,7 +102,44 @@ export async function POST(request: Request) {
 
   const snapshots: ExamQuestionSnapshot[] = []
   const usedPromptKeys = new Set<string>()
+  const usedBankIds = new Set<string>()
+  const modelsUsed = new Set<string>()
+  const warnings: string[] = []
   const vocabAll = getLoadedVocab()
+
+  function toSnapshotDraft(
+    row: typeof exercises.$inferSelect,
+    exerciseType: ExerciseType,
+    level: CefrLevel,
+    topicSlug: string,
+    points: number,
+  ): Omit<ExamQuestionSnapshot, "id" | "orderIndex"> {
+    const opts = Array.isArray(row.options) ? (row.options as string[]).map(String) : []
+    return {
+      points,
+      exerciseType,
+      level,
+      topicSlug,
+      prompt: row.prompt,
+      options: opts,
+      correctAnswerIndex: typeof row.correctAnswerIndex === "number" ? row.correctAnswerIndex : 0,
+      expectedAnswer: row.expectedAnswer,
+      acceptableAnswers: Array.isArray(row.acceptableAnswers)
+        ? (row.acceptableAnswers as unknown[]).map(String)
+        : null,
+      hint: row.hint,
+      payload: normalizeExercisePayload(exerciseType, row.payload, {
+        prompt: row.prompt,
+        expectedAnswer: row.expectedAnswer,
+        word: row.word,
+        phonetic: row.phonetic,
+        spanishTranslation: row.spanishTranslation,
+        hint: row.hint,
+      }),
+      explanation: row.explanation,
+      word: row.word,
+    }
+  }
 
   try {
     for (const rawRow of rawRows) {
@@ -99,11 +150,8 @@ export async function POST(request: Request) {
         ? rawRow.exerciseType
         : "multiple_choice"
       const count = Math.min(15, Math.max(1, Math.round(Number(rawRow.count) || 1)))
-      const points = Math.min(100, Math.max(1, Math.round(Number(rawRow.pointsPerExercise) || 10)))
-      const origin =
-        rawRow.origin === "bank" || rawRow.origin === "mixed" || rawRow.origin === "ai"
-          ? rawRow.origin
-          : "ai"
+      const points = Math.min(100, Math.max(0.5, roundPoints(Number(rawRow.pointsPerExercise) || 10)))
+      const origin = normalizeExamOrigin(rawRow.origin)
 
       const topic = await resolveTopicForExam(level, String(rawRow.topicSlug ?? "").trim())
       if (!topic) {
@@ -113,56 +161,115 @@ export async function POST(request: Request) {
       const rowCollected: Omit<ExamQuestionSnapshot, "id" | "orderIndex">[] = []
 
       if (origin === "bank" || origin === "mixed") {
-        const bankTake = origin === "bank" ? count : Math.ceil(count / 2)
-        const bankRows = await db
-          .select()
-          .from(exercises)
-          .where(
-            and(
-              eq(exercises.topicSlug, topic.slug),
-              eq(exercises.level, level),
-              eq(exercises.exerciseType, exerciseType),
-            ),
+        const selectedIds = Array.isArray(rawRow.selectedBankIds)
+          ? Array.from(new Set(rawRow.selectedBankIds.map((id) => String(id).trim()).filter(Boolean)))
+          : []
+        const bankTake =
+          origin === "bank" ? count : Math.min(count, Math.max(selectedIds.length, Math.ceil(count / 2)))
+
+        if (selectedIds.length > 0) {
+          const pickedRows = await db
+            .select()
+            .from(exercises)
+            .where(
+              and(
+                inArray(exercises.id, selectedIds),
+                eq(exercises.topicSlug, topic.slug),
+                eq(exercises.level, level),
+                eq(exercises.exerciseType, exerciseType),
+              ),
+            )
+          const rowById = new Map(pickedRows.map((r) => [r.id, r]))
+          for (const id of selectedIds) {
+            if (rowCollected.length >= count) break
+            const row = rowById.get(id)
+            if (!row || usedBankIds.has(row.id)) continue
+            const pKey = row.prompt.trim().toLowerCase()
+            usedBankIds.add(row.id)
+            usedPromptKeys.add(pKey)
+            rowCollected.push(toSnapshotDraft(row, exerciseType, level, topic.slug, points))
+          }
+        }
+
+        if (rowCollected.length < bankTake) {
+          const bankRows = await db
+            .select()
+            .from(exercises)
+            .where(
+              and(
+                eq(exercises.topicSlug, topic.slug),
+                eq(exercises.level, level),
+                eq(exercises.exerciseType, exerciseType),
+              ),
+            )
+          for (const row of shuffle(bankRows)) {
+            if (rowCollected.length >= bankTake) break
+            if (usedBankIds.has(row.id)) continue
+            const pKey = row.prompt.trim().toLowerCase()
+            if (usedPromptKeys.has(pKey)) continue
+            usedBankIds.add(row.id)
+            usedPromptKeys.add(pKey)
+            rowCollected.push(toSnapshotDraft(row, exerciseType, level, topic.slug, points))
+          }
+        }
+
+        if (origin === "bank" && rowCollected.length < count) {
+          const typeLabel = EXERCISE_TYPE_LABELS[exerciseType]?.shortEs ?? exerciseType
+          warnings.push(
+            `Bloque "${topic.title}" (${typeLabel}): solo se encontraron ${rowCollected.length} de ${count} ejercicios en el banco.`,
           )
-        for (const row of shuffle(bankRows)) {
-          if (rowCollected.length >= bankTake) break
-          const pKey = row.prompt.trim().toLowerCase()
-          if (usedPromptKeys.has(pKey)) continue
-          usedPromptKeys.add(pKey)
-          const opts = Array.isArray(row.options) ? (row.options as string[]).map(String) : []
-          rowCollected.push({
-            points,
-            exerciseType,
-            level,
-            topicSlug: topic.slug,
-            prompt: row.prompt,
-            options: opts,
-            correctAnswerIndex: typeof row.correctAnswerIndex === "number" ? row.correctAnswerIndex : 0,
-            expectedAnswer: row.expectedAnswer,
-            acceptableAnswers: Array.isArray(row.acceptableAnswers)
-              ? (row.acceptableAnswers as unknown[]).map(String)
-              : null,
-            hint: row.hint,
-            payload: normalizeExercisePayload(exerciseType, row.payload, {
-              prompt: row.prompt,
-              expectedAnswer: row.expectedAnswer,
-              word: row.word,
-              phonetic: row.phonetic,
-              spanishTranslation: row.spanishTranslation,
-              hint: row.hint,
-            }),
-            explanation: row.explanation,
-            word: row.word,
-          })
         }
       }
 
-      const aiNeeded = count - rowCollected.length
+      const aiNeeded = origin === "bank" ? 0 : count - rowCollected.length
       if (aiNeeded > 0) {
         const levelCode = cefrLevels.find((l) => l.id === level)?.code ?? level
         const sampleWords = shuffle(cumulativeVocabulary(level, vocabAll))
           .slice(0, 15)
           .map((w) => ({ english: w.english, spanish: w.spanish }))
+
+        const inlineImages = Array.isArray(rawRow.mediaImages)
+          ? rawRow.mediaImages
+              .filter(
+                (img): img is { mimeType: string; dataBase64: string; uploadedUrl?: string } =>
+                  Boolean(img && typeof img.mimeType === "string" && typeof img.dataBase64 === "string" && img.dataBase64.length > 0),
+              )
+              .slice(0, 3)
+              .map((img) => ({ mimeType: img.mimeType, data: img.dataBase64 }))
+          : []
+
+        const speaking =
+          exerciseType === "cambridge_speaking"
+            ? {
+                speakingMode:
+                  rawRow.speakingMode ??
+                  (inlineImages.length > 0 || rawRow.mediaImages?.[0]?.uploadedUrl
+                    ? "photo_discussion"
+                    : "guided_choices"),
+                imageUrl: rawRow.mediaImages?.[0]?.uploadedUrl || undefined,
+              }
+            : undefined
+
+        const listening: ListeningGenerationContext | undefined =
+          exerciseType === "cambridge_listening" && rawRow.listeningMeta
+            ? {
+                audioSource: rawRow.listeningMeta.audioSource,
+                audioUrl: rawRow.listeningMeta.audioUrl || undefined,
+                youtubeUrl: rawRow.listeningMeta.youtubeUrl || undefined,
+                startSec: rawRow.listeningMeta.startSec,
+                endSec: rawRow.listeningMeta.endSec,
+                maxPlays: rawRow.listeningMeta.maxPlays ?? 2,
+                transcript: rawRow.listeningMeta.transcript || undefined,
+                inlineAudio: rawRow.listeningMeta.audioBase64?.dataBase64
+                  ? {
+                      mimeType: rawRow.listeningMeta.audioBase64.mimeType,
+                      data: rawRow.listeningMeta.audioBase64.dataBase64,
+                    }
+                  : undefined,
+              }
+            : undefined
+
+        const tier = origin === "ai_flash_lite" ? "lightweight" : "heavy"
 
         const genRes = await generateTopicExercisesDetailed(
           aiNeeded,
@@ -172,13 +279,18 @@ export async function POST(request: Request) {
           sampleWords,
           {
             mode: exerciseType as ExerciseGenMode,
-            tier: "heavy",
+            tier,
             runQa: true,
             existingPrompts: Array.from(usedPromptKeys),
             teacherNotes,
+            inlineImages: inlineImages.length > 0 ? inlineImages : undefined,
+            captureMode: rawRow.captureMode === "similar" ? "similar" : "digitize",
+            listening,
+            speaking,
             exactCount: true,
           },
         )
+        modelsUsed.add(genRes.modelUsed)
 
         for (const item of genRes.items.slice(0, aiNeeded)) {
           const pKey = item.prompt.trim().toLowerCase()
@@ -212,13 +324,22 @@ export async function POST(request: Request) {
       }
     }
 
-    const totalPoints = snapshots.reduce((sum, q) => sum + q.points, 0)
+    if (snapshots.length === 0) {
+      return jsonError(
+        warnings[0] ?? "No se encontraron ni generaron ejercicios para esta composición.",
+        400,
+      )
+    }
+
+    const totalPoints = roundPoints(snapshots.reduce((sum, q) => sum + q.points, 0))
 
     return Response.json({
       success: true,
       questions: snapshots,
       totalPoints,
       count: snapshots.length,
+      modelsUsed: Array.from(modelsUsed),
+      warnings,
     })
   } catch (error) {
     console.error("[api/teacher/exams/generate POST]", error)

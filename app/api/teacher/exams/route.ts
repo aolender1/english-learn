@@ -6,6 +6,7 @@ import { examAssignments, exams, examSubmissions } from "@/lib/db/schema"
 import {
   generateExamCode,
   normalizeAntiCheatConfig,
+  roundPoints,
   type ExamBlueprintRow,
   type ExamQuestionSnapshot,
   type ExamStatus,
@@ -115,9 +116,9 @@ export async function POST(request: Request) {
     ...q,
     id: q.id || `eq_${idx + 1}`,
     orderIndex: idx,
-    points: Math.max(1, Math.round(Number(q.points) || 1)),
+    points: Math.max(0.5, roundPoints(Number(q.points) || 1)),
   }))
-  const totalPoints = normalizedQuestions.reduce((acc, q) => acc + q.points, 0)
+  const totalPoints = roundPoints(normalizedQuestions.reduce((acc, q) => acc + q.points, 0))
 
   const passPercent = Math.min(99, Math.max(10, Math.round(Number(body.passPercent) || 60)))
   const promotionPercent = Math.min(

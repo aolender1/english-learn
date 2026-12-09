@@ -534,10 +534,12 @@ async function auditSingleExercise(
     },
     level_appropriate: {
       type: "noul",
-      instructions: `Does the vocabulary, sentence length, and difficulty match CEFR ${context.levelCode}?`,
+      instructions: `Does the vocabulary, sentence length, AND realistic everyday logic match CEFR ${context.levelCode}?`,
       criteria: {
-        true_description: "Appropriate vocabulary and sentence complexity for the target CEFR level.",
-        false_description: "Significantly too hard, too trivial, or mismatched for the CEFR level.",
+        true_description:
+          "Appropriate vocabulary and sentence length for the CEFR level (e.g., short 4-8 word sentences for Pre A1 Starters) AND plausible, real-life context without absurd textbook nonsense.",
+        false_description:
+          "Too long/complex for the CEFR level, too trivial, or contains absurd/surreal nonsense (e.g. an elephant under a table).",
       },
     },
     pedagogy_accurate: {
