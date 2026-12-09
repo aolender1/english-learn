@@ -85,6 +85,8 @@ export async function POST(request: Request) {
   let body: {
     blueprint?: ExamBlueprintRow[]
     teacherNotes?: string
+    existingPrompts?: string[]
+    existingBankIds?: string[]
   }
   try {
     body = await request.json()
@@ -101,11 +103,68 @@ export async function POST(request: Request) {
     typeof body.teacherNotes === "string" ? body.teacherNotes.trim().slice(0, 1200) : undefined
 
   const snapshots: ExamQuestionSnapshot[] = []
-  const usedPromptKeys = new Set<string>()
-  const usedBankIds = new Set<string>()
+  const usedPromptKeys = new Set<string>(
+    Array.isArray(body.existingPrompts)
+      ? body.existingPrompts.map((p) => String(p ?? "").trim().toLowerCase()).filter(Boolean)
+      : [],
+  )
+  const usedBankIds = new Set<string>(
+    Array.isArray(body.existingBankIds)
+      ? body.existingBankIds.map((id) => String(id ?? "").trim()).filter(Boolean)
+      : [],
+  )
   const modelsUsed = new Set<string>()
   const warnings: string[] = []
+  let qaChecked = 0
+  let qaRejected = 0
   const vocabAll = getLoadedVocab()
+
+  function getSnapshotDedupeKey(q: {
+    exerciseType: ExerciseType
+    prompt: string
+    expectedAnswer?: string | null
+    payload?: unknown
+  }): string {
+    const payload = q.payload as Record<string, unknown> | null | undefined
+    switch (q.exerciseType) {
+      case "word_scramble":
+        return String(
+          (typeof payload?.targetSentence === "string" && payload.targetSentence) ||
+            q.expectedAnswer ||
+            q.prompt,
+        )
+          .trim()
+          .toLowerCase()
+      case "pronunciation":
+        return String(
+          (typeof payload?.targetPhrase === "string" && payload.targetPhrase) ||
+            q.expectedAnswer ||
+            q.prompt,
+        )
+          .trim()
+          .toLowerCase()
+      case "flashcard":
+        return String(
+          (typeof payload?.front === "string" && payload.front) || q.expectedAnswer || q.prompt,
+        )
+          .trim()
+          .toLowerCase()
+      case "match_pairs":
+        return String(q.expectedAnswer || q.prompt)
+          .trim()
+          .toLowerCase()
+      case "cambridge_reading":
+        return String((typeof payload?.body === "string" && payload.body) || q.prompt)
+          .trim()
+          .toLowerCase()
+      case "cambridge_writing":
+        return String((typeof payload?.stimulusBody === "string" && payload.stimulusBody) || q.prompt)
+          .trim()
+          .toLowerCase()
+      default:
+        return q.prompt.trim().toLowerCase()
+    }
+  }
 
   function toSnapshotDraft(
     row: typeof exercises.$inferSelect,
@@ -113,9 +172,11 @@ export async function POST(request: Request) {
     level: CefrLevel,
     topicSlug: string,
     points: number,
+    blueprintRowId?: string,
   ): Omit<ExamQuestionSnapshot, "id" | "orderIndex"> {
     const opts = Array.isArray(row.options) ? (row.options as string[]).map(String) : []
     return {
+      blueprintRowId,
       points,
       exerciseType,
       level,
@@ -184,10 +245,11 @@ export async function POST(request: Request) {
             if (rowCollected.length >= count) break
             const row = rowById.get(id)
             if (!row || usedBankIds.has(row.id)) continue
-            const pKey = row.prompt.trim().toLowerCase()
+            const draft = toSnapshotDraft(row, exerciseType, level, topic.slug, points, rawRow.id)
+            const pKey = getSnapshotDedupeKey(draft)
             usedBankIds.add(row.id)
-            usedPromptKeys.add(pKey)
-            rowCollected.push(toSnapshotDraft(row, exerciseType, level, topic.slug, points))
+            if (pKey) usedPromptKeys.add(pKey)
+            rowCollected.push(draft)
           }
         }
 
@@ -205,11 +267,12 @@ export async function POST(request: Request) {
           for (const row of shuffle(bankRows)) {
             if (rowCollected.length >= bankTake) break
             if (usedBankIds.has(row.id)) continue
-            const pKey = row.prompt.trim().toLowerCase()
-            if (usedPromptKeys.has(pKey)) continue
+            const draft = toSnapshotDraft(row, exerciseType, level, topic.slug, points, rawRow.id)
+            const pKey = getSnapshotDedupeKey(draft)
+            if (pKey && usedPromptKeys.has(pKey)) continue
             usedBankIds.add(row.id)
-            usedPromptKeys.add(pKey)
-            rowCollected.push(toSnapshotDraft(row, exerciseType, level, topic.slug, points))
+            if (pKey) usedPromptKeys.add(pKey)
+            rowCollected.push(draft)
           }
         }
 
@@ -291,13 +354,14 @@ export async function POST(request: Request) {
           },
         )
         modelsUsed.add(genRes.modelUsed)
+        qaChecked += genRes.qa.checked
+        qaRejected += genRes.qa.rejected
 
         for (const item of genRes.items.slice(0, aiNeeded)) {
-          const pKey = item.prompt.trim().toLowerCase()
-          usedPromptKeys.add(pKey)
           const hasChoices =
             item.exercise_type === "multiple_choice" || item.exercise_type === "cambridge_reading"
-          rowCollected.push({
+          const draft: Omit<ExamQuestionSnapshot, "id" | "orderIndex"> = {
+            blueprintRowId: rawRow.id,
             points,
             exerciseType: item.exercise_type,
             level,
@@ -311,7 +375,10 @@ export async function POST(request: Request) {
             payload: item.payload ?? null,
             explanation: item.explanation,
             word: item.word || null,
-          })
+          }
+          const pKey = getSnapshotDedupeKey(draft)
+          if (pKey) usedPromptKeys.add(pKey)
+          rowCollected.push(draft)
         }
       }
 
@@ -340,6 +407,10 @@ export async function POST(request: Request) {
       count: snapshots.length,
       modelsUsed: Array.from(modelsUsed),
       warnings,
+      qa: {
+        checked: qaChecked,
+        rejected: qaRejected,
+      },
     })
   } catch (error) {
     console.error("[api/teacher/exams/generate POST]", error)

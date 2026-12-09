@@ -2465,6 +2465,73 @@ async function generateSingleBatch(params: {
   return { items: result, modelUsed }
 }
 
+function getExerciseDedupeKey(item: GeneratedExerciseItem): string {
+  const payload = item.payload as Record<string, unknown> | undefined
+  switch (item.exercise_type) {
+    case "word_scramble": {
+      const sentence =
+        (typeof payload?.targetSentence === "string" && payload.targetSentence) ||
+        item.expected_answer ||
+        item.prompt
+      return normalizePromptKey(sentence)
+    }
+    case "pronunciation": {
+      const phrase =
+        (typeof payload?.targetPhrase === "string" && payload.targetPhrase) ||
+        item.expected_answer ||
+        item.prompt
+      return normalizePromptKey(phrase)
+    }
+    case "flashcard": {
+      const front =
+        (typeof payload?.front === "string" && payload.front) ||
+        item.expected_answer ||
+        item.prompt
+      return normalizePromptKey(front)
+    }
+    case "match_pairs":
+      return normalizePromptKey(item.expected_answer || item.prompt)
+    case "cambridge_reading": {
+      const body = (typeof payload?.body === "string" && payload.body) || item.prompt
+      return normalizePromptKey(body)
+    }
+    case "cambridge_writing": {
+      const stimulusBody =
+        (typeof payload?.stimulusBody === "string" && payload.stimulusBody) || item.prompt
+      return normalizePromptKey(stimulusBody)
+    }
+    case "cambridge_listening": {
+      const transcript = typeof payload?.transcript === "string" ? payload.transcript : ""
+      const firstQ =
+        Array.isArray(payload?.questions) &&
+        payload.questions[0] &&
+        typeof (payload.questions[0] as Record<string, unknown>).prompt === "string"
+          ? String((payload.questions[0] as Record<string, unknown>).prompt)
+          : ""
+      return normalizePromptKey(transcript || firstQ || item.prompt)
+    }
+    case "cambridge_speaking": {
+      if (payload?.speakingMode === "photo_discussion") {
+        const visual = typeof payload.visualAnalysis === "string" ? payload.visualAnalysis.slice(0, 120) : ""
+        const firstFollowUp =
+          Array.isArray(payload.followUpQuestions) && typeof payload.followUpQuestions[0] === "string"
+            ? payload.followUpQuestions[0]
+            : ""
+        return normalizePromptKey(`${item.prompt} :: ${visual} :: ${firstFollowUp}`)
+      }
+      const firstTurn =
+        Array.isArray(payload?.turns) &&
+        payload.turns[0] &&
+        typeof (payload.turns[0] as Record<string, unknown>).question === "string"
+          ? String((payload.turns[0] as Record<string, unknown>).question)
+          : ""
+      return normalizePromptKey(firstTurn || item.prompt)
+    }
+    default:
+      return normalizePromptKey(item.prompt)
+  }
+}
+
 function dedupeExercisesByPrompt(
   items: GeneratedExerciseItem[],
   existingPrompts: string[] = [],
@@ -2472,21 +2539,9 @@ function dedupeExercisesByPrompt(
   const seen = new Set<string>(existingPrompts.map(normalizePromptKey).filter(Boolean))
   const out: GeneratedExerciseItem[] = []
   for (const item of items) {
-    const key =
-      item.exercise_type === "cambridge_reading" && item.payload && "body" in item.payload
-        ? normalizePromptKey(item.payload.body)
-        : item.exercise_type === "cambridge_writing" && item.payload && "stimulusBody" in item.payload
-        ? normalizePromptKey(item.payload.stimulusBody)
-        : normalizePromptKey(item.prompt)
-    const answerKey =
-      item.exercise_type === "word_scramble" ||
-      item.exercise_type === "pronunciation" ||
-      item.exercise_type === "flashcard"
-        ? normalizePromptKey(item.expected_answer ?? "")
-        : ""
-    if (!key || seen.has(key) || (answerKey && seen.has(answerKey))) continue
+    const key = getExerciseDedupeKey(item)
+    if (!key || seen.has(key)) continue
     seen.add(key)
-    if (answerKey) seen.add(answerKey)
     out.push(item)
   }
   return out
@@ -2695,32 +2750,27 @@ export async function generateTopicExercisesDetailed(
   let totalRejected = qa.rejected
   let anySkipped = qa.skipped
 
-  // Automatic 1-pass top-up if Decision-1 filtered too aggressively and exactCount is desired
-  if (exactCount && !isDigitizeImages && kept.length < count) {
+  // Automatic up to 2-pass top-up if Decision-1 or content dedupe left fewer items than requested
+  for (let pass = 0; pass < 2; pass++) {
+    if (!exactCount || isDigitizeImages || kept.length >= count) break
     const missing = count - kept.length
-    if (missing > 0 && missing <= 5) {
-      try {
-        const usedPrompts = rawItems.flatMap((it) => {
-          const body =
-            it.exercise_type === "cambridge_reading" && it.payload && "body" in it.payload
-              ? it.payload.body
-              : ""
-          return [it.prompt, body].filter(Boolean)
-        })
-        const topUp = await produceRaw(Math.min(6, missing + 1), usedPrompts)
-        const topUpQa = await auditGeneratedExercises(topUp.items, {
-          levelCode,
-          topicTitle: topic.title,
-          topicFocus: topic.focus,
-        })
-        totalChecked += topUpQa.checked
-        totalPassed += topUpQa.passed
-        totalRejected += topUpQa.rejected
-        anySkipped = anySkipped || topUpQa.skipped
-        kept = dedupeExercisesByPrompt([...kept, ...topUpQa.kept], existingPrompts)
-      } catch (err) {
-        console.warn("[gemini] Top-up generation failed softly, returning kept items:", err)
-      }
+    if (missing <= 0 || missing > 8) break
+    try {
+      const usedKeys = rawItems.map(getExerciseDedupeKey).concat(kept.map(getExerciseDedupeKey)).filter(Boolean)
+      const topUp = await produceRaw(Math.min(8, missing + 2), usedKeys)
+      const topUpQa = await auditGeneratedExercises(topUp.items, {
+        levelCode,
+        topicTitle: topic.title,
+        topicFocus: topic.focus,
+      })
+      totalChecked += topUpQa.checked
+      totalPassed += topUpQa.passed
+      totalRejected += topUpQa.rejected
+      anySkipped = anySkipped || topUpQa.skipped
+      kept = dedupeExercisesByPrompt([...kept, ...topUpQa.kept], existingPrompts)
+    } catch (err) {
+      console.warn(`[gemini] Top-up pass ${pass + 1} failed softly, returning kept items:`, err)
+      break
     }
   }
 

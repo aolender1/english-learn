@@ -80,6 +80,7 @@ export type ExamBlueprintRow = {
 
 export type ExamQuestionSnapshot = {
   id: string
+  blueprintRowId?: string
   orderIndex: number
   points: number
   exerciseType: ExerciseType

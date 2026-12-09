@@ -16,6 +16,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  RefreshCw,
   Settings,
   ShieldAlert,
   Sparkles,
@@ -246,6 +247,8 @@ export function TeacherExamBuilder({
   const [expandedBankRows, setExpandedBankRows] = useState<Record<string, boolean>>({})
   const [expandedListeningRows, setExpandedListeningRows] = useState<Record<string, boolean>>({})
   const [uploadingRowImage, setUploadingRowImage] = useState<Record<string, boolean>>({})
+  const [regeneratingMissing, setRegeneratingMissing] = useState(false)
+  const [regeneratingItemId, setRegeneratingItemId] = useState<string | null>(null)
 
   // Submissions inspector modal
   const [inspectingExam, setInspectingExam] = useState<ExamListItem | null>(null)
@@ -450,6 +453,57 @@ export function TeacherExamBuilder({
     setBuilderOpen(true)
   }
 
+  function buildExistingDedupeKeys(list: ExamQuestionSnapshot[]): string[] {
+    return list
+      .map((q) => {
+        const payload = q.payload as Record<string, unknown> | null | undefined
+        if (q.exerciseType === "word_scramble") {
+          return String(
+            (typeof payload?.targetSentence === "string" && payload.targetSentence) ||
+              q.expectedAnswer ||
+              q.prompt,
+          )
+        }
+        if (q.exerciseType === "pronunciation") {
+          return String(
+            (typeof payload?.targetPhrase === "string" && payload.targetPhrase) ||
+              q.expectedAnswer ||
+              q.prompt,
+          )
+        }
+        if (q.exerciseType === "flashcard") {
+          return String(
+            (typeof payload?.front === "string" && payload.front) || q.expectedAnswer || q.prompt,
+          )
+        }
+        if (q.exerciseType === "match_pairs") {
+          return String(q.expectedAnswer || q.prompt)
+        }
+        if (q.exerciseType === "cambridge_reading") {
+          return String((typeof payload?.body === "string" && payload.body) || q.prompt)
+        }
+        if (q.exerciseType === "cambridge_writing") {
+          return String((typeof payload?.stimulusBody === "string" && payload.stimulusBody) || q.prompt)
+        }
+        return q.prompt
+      })
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+
+  function countQuestionsForRow(row: ExamBlueprintRow, list: ExamQuestionSnapshot[]): number {
+    const byId = list.filter((q) => q.blueprintRowId && q.blueprintRowId === row.id)
+    if (byId.length > 0 || list.some((q) => Boolean(q.blueprintRowId))) {
+      return byId.length
+    }
+    return list.filter(
+      (q) =>
+        q.level === row.level &&
+        q.topicSlug === row.topicSlug &&
+        q.exerciseType === row.exerciseType,
+    ).length
+  }
+
   async function generateExamQuestions() {
     if (blueprint.length === 0) return
     setGenerating(true)
@@ -465,7 +519,8 @@ export function TeacherExamBuilder({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? "No se pudieron generar los ejercicios.")
-      setQuestions(data.questions ?? [])
+      const nextQuestions: ExamQuestionSnapshot[] = data.questions ?? []
+      setQuestions(nextQuestions)
       const modelsLabel =
         Array.isArray(data.modelsUsed) && data.modelsUsed.length > 0
           ? ` [${data.modelsUsed.join(", ")}]`
@@ -474,13 +529,148 @@ export function TeacherExamBuilder({
         Array.isArray(data.warnings) && data.warnings.length > 0
           ? ` ⚠ ${data.warnings.join(" · ")}`
           : ""
-      setStatusMsg({
-        text: `✓ ${data.count ?? 0} ejercicios listos (${formatPts(data.totalPoints ?? 0)} pts totales)${modelsLabel}.${warnSuffix}`,
-      })
+      const requested = blueprint.reduce((s, r) => s + (Number(r.count) || 0), 0)
+      const gotCount = nextQuestions.length
+      if (gotCount < requested) {
+        const qaDiscarded = typeof data.qa?.rejected === "number" ? data.qa.rejected : 0
+        setStatusMsg({
+          text: `⚠ Se cargaron ${gotCount} de ${requested} ejercicios${
+            qaDiscarded > 0 ? ` (QA Decision-1 descartó ${qaDiscarded})` : ""
+          }. Usá el botón "Completar faltantes (+${requested - gotCount})" abajo.${modelsLabel}${warnSuffix}`,
+        })
+      } else {
+        setStatusMsg({
+          text: `✓ ${gotCount} ejercicios listos (${formatPts(data.totalPoints ?? 0)} pts totales)${modelsLabel}.${warnSuffix}`,
+        })
+      }
     } catch (err) {
       setStatusMsg({ text: err instanceof Error ? err.message : "Error generando examen.", error: true })
     } finally {
       setGenerating(false)
+    }
+  }
+
+  async function regenerateMissingQuestions() {
+    const requestedTotal = blueprint.reduce((s, r) => s + (Number(r.count) || 0), 0)
+    const missingTotal = Math.max(0, requestedTotal - questions.length)
+    if (missingTotal === 0) return
+
+    const shortfalls = blueprint
+      .map((row) => ({
+        row,
+        missing: Math.max(0, (Number(row.count) || 0) - countQuestionsForRow(row, questions)),
+      }))
+      .filter((s) => s.missing > 0)
+
+    const fallbackRow =
+      blueprint.find((r) => normalizeExamOrigin(r.origin) !== "bank") ?? blueprint[blueprint.length - 1]
+    const shortfallBlueprint: ExamBlueprintRow[] =
+      shortfalls.length > 0
+        ? shortfalls.map((s) => ({
+            ...s.row,
+            count: s.missing,
+            origin: normalizeExamOrigin(s.row.origin) === "bank" ? "ai_hydrogen" : s.row.origin,
+          }))
+        : fallbackRow
+        ? [
+            {
+              ...fallbackRow,
+              count: missingTotal,
+              origin:
+                normalizeExamOrigin(fallbackRow.origin) === "bank"
+                  ? "ai_hydrogen"
+                  : fallbackRow.origin,
+            },
+          ]
+        : []
+
+    if (shortfallBlueprint.length === 0) return
+    setRegeneratingMissing(true)
+    setStatusMsg(null)
+    try {
+      const res = await fetch("/api/teacher/exams/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          blueprint: shortfallBlueprint,
+          teacherNotes: teacherNotes.trim() || undefined,
+          existingPrompts: buildExistingDedupeKeys(questions),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? "No se pudieron regenerar los faltantes.")
+      const added: ExamQuestionSnapshot[] = data.questions ?? []
+      const merged = [...questions, ...added].map((q, idx) => ({ ...q, orderIndex: idx }))
+      setQuestions(merged)
+      const totalPts = roundPoints(merged.reduce((s, q) => s + (Number(q.points) || 0), 0))
+      const warnSuffix =
+        Array.isArray(data.warnings) && data.warnings.length > 0
+          ? ` ⚠ ${data.warnings.join(" · ")}`
+          : ""
+      setStatusMsg({
+        text: `✓ Se agregaron +${added.length} ejercicios faltantes (${merged.length}/${requestedTotal} listos · ${formatPts(totalPts)} pts).${warnSuffix}`,
+      })
+    } catch (err) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "Error completando ejercicios faltantes.",
+        error: true,
+      })
+    } finally {
+      setRegeneratingMissing(false)
+    }
+  }
+
+  async function regenerateSingleQuestion(qIdx: number) {
+    const target = questions[qIdx]
+    if (!target) return
+    const matchedRow =
+      blueprint.find((r) => target.blueprintRowId && r.id === target.blueprintRowId) ??
+      blueprint.find(
+        (r) =>
+          r.level === target.level &&
+          r.topicSlug === target.topicSlug &&
+          r.exerciseType === target.exerciseType,
+      ) ?? {
+        id: target.blueprintRowId || `row_single_${Date.now()}`,
+        count: 1,
+        level: target.level,
+        topicSlug: target.topicSlug,
+        exerciseType: target.exerciseType,
+        origin: "ai_hydrogen" as ExamOrigin,
+        pointsPerExercise: target.points,
+      }
+
+    setRegeneratingItemId(target.id)
+    setStatusMsg(null)
+    try {
+      const res = await fetch("/api/teacher/exams/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          blueprint: [{ ...matchedRow, count: 1 }],
+          teacherNotes: teacherNotes.trim() || undefined,
+          existingPrompts: buildExistingDedupeKeys(questions),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? "No se pudo regenerar el ejercicio.")
+      const replacement = (data.questions as ExamQuestionSnapshot[] | undefined)?.[0]
+      if (!replacement) throw new Error("No se obtuvo ningún reemplazo.")
+      setQuestions((prev) =>
+        prev.map((item, idx) =>
+          idx === qIdx
+            ? { ...replacement, id: item.id, orderIndex: item.orderIndex, points: item.points }
+            : item,
+        ),
+      )
+      setStatusMsg({ text: `✓ Ejercicio #${qIdx + 1} regenerado.` })
+    } catch (err) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : "Error regenerando ejercicio.",
+        error: true,
+      })
+    } finally {
+      setRegeneratingItemId(null)
     }
   }
 
@@ -612,6 +802,7 @@ export function TeacherExamBuilder({
     0,
   )
   const generatedTotalPoints = questions.reduce((s, q) => s + (Number(q.points) || 0), 0)
+  const totalMissing = Math.max(0, blueprintTotalQuestions - questions.length)
 
   return (
     <div className="flex flex-col gap-6">
@@ -1460,62 +1651,124 @@ export function TeacherExamBuilder({
 
           {/* Generated Questions Editable List */}
           {questions.length > 0 && (
-            <div className="flex flex-col gap-2 border border-border rounded-md p-3.5 bg-background">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-2.5 border border-border rounded-md p-3.5 bg-background">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-primary">
-                  Ejercicios incluidos ({questions.length} ítems ·{" "}
+                  Ejercicios incluidos ({questions.length}
+                  {blueprintTotalQuestions > 0 ? `/${blueprintTotalQuestions}` : ""} ítems ·{" "}
                   {formatPts(generatedTotalPoints)} puntos totales)
                 </span>
-              </div>
-              <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
-                {questions.map((q, qIdx) => (
-                  <div
-                    key={q.id}
-                    className="border border-border rounded p-2.5 flex flex-wrap items-center gap-2 text-xs bg-card"
+                <div className="flex flex-wrap items-center gap-2">
+                  {totalMissing > 0 && (
+                    <button
+                      type="button"
+                      disabled={regeneratingMissing || generating}
+                      onClick={() => void regenerateMissingQuestions()}
+                      className="button-primary py-1 px-2.5 text-xs inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw
+                        size={12}
+                        className={regeneratingMissing ? "animate-spin" : ""}
+                      />
+                      {regeneratingMissing
+                        ? `Generando faltantes…`
+                        : `Completar faltantes (+${totalMissing})`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={generating || regeneratingMissing}
+                    onClick={() => void generateExamQuestions()}
+                    className="button-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5"
                   >
-                    <span className="font-mono font-bold text-muted-foreground">#{qIdx + 1}</span>
-                    <span className="tag text-[10px]">
-                      {EXERCISE_TYPE_LABELS[q.exerciseType]?.shortEs ?? q.exerciseType}
-                    </span>
-                    <input
-                      type="text"
-                      value={q.prompt}
-                      onChange={(e) =>
-                        setQuestions((prev) =>
-                          prev.map((item, i) =>
-                            i === qIdx ? { ...item, prompt: e.target.value } : item,
-                          ),
-                        )
-                      }
-                      className="input-field text-xs py-1 min-h-8 flex-1 min-w-48"
-                    />
-                    <label className="inline-flex items-center gap-1 text-[11px]">
-                      Pts:
+                    <RefreshCw size={12} className={generating ? "animate-spin" : ""} />
+                    Regenerar todo
+                  </button>
+                </div>
+              </div>
+
+              {totalMissing > 0 && (
+                <div className="border border-amber-500/40 bg-amber-50/70 text-amber-950 rounded p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle size={14} className="shrink-0 text-amber-700" />
+                    Faltan <strong>{totalMissing}</strong> de {blueprintTotalQuestions} ejercicios
+                    solicitados (el decisor QA o una edición manual dejó {questions.length}).
+                  </span>
+                  <button
+                    type="button"
+                    disabled={regeneratingMissing || generating}
+                    onClick={() => void regenerateMissingQuestions()}
+                    className="button-secondary py-0.5 px-2.5 text-[11px] font-semibold"
+                  >
+                    {regeneratingMissing
+                      ? "Completando…"
+                      : `Regenerar ${totalMissing} faltantes`}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
+                {questions.map((q, qIdx) => {
+                  const isItemBusy = regeneratingItemId === q.id
+                  return (
+                    <div
+                      key={q.id}
+                      className="border border-border rounded p-2.5 flex flex-wrap items-center gap-2 text-xs bg-card"
+                    >
+                      <span className="font-mono font-bold text-muted-foreground">#{qIdx + 1}</span>
+                      <span className="tag text-[10px]">
+                        {EXERCISE_TYPE_LABELS[q.exerciseType]?.shortEs ?? q.exerciseType}
+                      </span>
                       <input
-                        type="number"
-                        step="0.5"
-                        min={0.5}
-                        max={100}
-                        value={q.points}
+                        type="text"
+                        value={q.prompt}
                         onChange={(e) =>
                           setQuestions((prev) =>
                             prev.map((item, i) =>
-                              i === qIdx ? { ...item, points: Number(e.target.value) } : item,
+                              i === qIdx ? { ...item, prompt: e.target.value } : item,
                             ),
                           )
                         }
-                        className="input-field text-xs w-16 py-1 min-h-8"
+                        className="input-field text-xs py-1 min-h-8 flex-1 min-w-48"
                       />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setQuestions((prev) => prev.filter((_, i) => i !== qIdx))}
-                      className="icon-button size-7 text-destructive"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
+                      <label className="inline-flex items-center gap-1 text-[11px]">
+                        Pts:
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0.5}
+                          max={100}
+                          value={q.points}
+                          onChange={(e) =>
+                            setQuestions((prev) =>
+                              prev.map((item, i) =>
+                                i === qIdx ? { ...item, points: Number(e.target.value) } : item,
+                              ),
+                            )
+                          }
+                          className="input-field text-xs w-16 py-1 min-h-8"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isItemBusy || regeneratingMissing || generating}
+                        onClick={() => void regenerateSingleQuestion(qIdx)}
+                        className="icon-button size-7 text-primary disabled:opacity-40"
+                        title="Regenerar este ejercicio"
+                      >
+                        <RefreshCw size={12} className={isItemBusy ? "animate-spin" : ""} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuestions((prev) => prev.filter((_, i) => i !== qIdx))}
+                        className="icon-button size-7 text-destructive"
+                        title="Eliminar ejercicio"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
