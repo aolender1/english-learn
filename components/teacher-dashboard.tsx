@@ -3,13 +3,16 @@
 import { useCallback, useEffect, useState } from "react"
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Clock,
+  Download,
   Edit2,
   Filter,
   ImageIcon,
@@ -22,11 +25,13 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
   Sparkles,
   Trash2,
+  Upload,
   UserCheck,
   UserRound,
   Users,
@@ -38,6 +43,13 @@ import {
   EXERCISE_TYPE_LABELS,
   shuffleScrambleTokens,
   splitSentenceToScrambleTokens,
+  type CambridgeListeningPayload,
+  type CambridgeListeningQuestion,
+  type CambridgeReadingArtifactType,
+  type CambridgeReadingPayload,
+  type CambridgeSpeakingPayload,
+  type CambridgeSpeakingTurn,
+  type CambridgeWritingPayload,
   type ExercisePayload,
   type ExerciseType,
   type FlashcardPayload,
@@ -46,12 +58,17 @@ import {
   type PronunciationPayload,
   type WordScramblePayload,
 } from "@/lib/exercise-payloads"
-import type { ExerciseGenMode } from "@/lib/gemini"
+import type { CaptureMode, ExerciseGenMode } from "@/lib/gemini"
 import { AudioWordBadge } from "@/components/audio-word-badge"
 import { TeacherMediaPicker } from "@/components/teacher-media-picker"
+import {
+  TeacherAudioSourcePicker,
+  type ListeningAudioDraft,
+} from "@/components/teacher-audio-source-picker"
+import { TeacherExamBuilder } from "@/components/teacher-exam-builder"
 import { getDefaultTopicTheoryData, type TopicTheoryData } from "@/lib/topics"
 
-type Tab = "tracking" | "topics" | "exercises" | "invitations"
+type Tab = "tracking" | "topics" | "exercises" | "exams" | "invitations"
 
 type Invitation = {
   id: string
@@ -71,6 +88,10 @@ type Student = {
   totalAnswers: number
   correctAnswers: number
   lastActivity: string | null
+  lastLevel?: string | null
+  examsSubmitted?: number
+  avgExamPercent?: number | null
+  examViolations?: number
 }
 
 type StudentDetail = {
@@ -142,6 +163,27 @@ type StudentDetail = {
     startedAt: string
     completedAt: string | null
   }>
+  errorPatterns?: Array<{
+    category: string
+    labelEs: string
+    count: number
+  }>
+  examSubmissions?: Array<{
+    id: string
+    examId: string
+    code: string
+    title: string
+    status: string
+    earnedPoints: number
+    totalPoints: number
+    percentage: number
+    gradeStatus: string
+    violationsCount: number
+    proctorEvents: Array<{ type: string; ts: string; detail?: string }>
+    teacherFeedback: string | null
+    startedAt: string
+    submittedAt: string | null
+  }>
 }
 
 type TopicItem = {
@@ -208,6 +250,60 @@ function formatDate(value: string | null) {
   return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
 }
 
+type BookCaptureImage = {
+  id: string
+  name: string
+  mimeType: string
+  dataBase64: string
+  previewUrl: string
+}
+
+async function compressImageFileToInline(file: File): Promise<BookCaptureImage> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ""))
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen."))
+    reader.readAsDataURL(file)
+  })
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error("Archivo de imagen inválido."))
+    el.src = dataUrl
+  })
+
+  const maxWidth = 1600
+  const scale = img.width > maxWidth ? maxWidth / img.width : 1
+  const targetW = Math.max(1, Math.round(img.width * scale))
+  const targetH = Math.max(1, Math.round(img.height * scale))
+
+  const canvas = document.createElement("canvas")
+  canvas.width = targetW
+  canvas.height = targetH
+  const ctx = canvas.getContext("2d")
+  if (!ctx) {
+    const base64 = dataUrl.split(",")[1] ?? ""
+    return {
+      id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      name: file.name || "captura.jpg",
+      mimeType: file.type || "image/jpeg",
+      dataBase64: base64,
+      previewUrl: dataUrl,
+    }
+  }
+  ctx.drawImage(img, 0, 0, targetW, targetH)
+  const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.85)
+  const base64 = compressedDataUrl.split(",")[1] ?? ""
+  return {
+    id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name || "captura.jpg",
+    mimeType: "image/jpeg",
+    dataBase64: base64,
+    previewUrl: compressedDataUrl,
+  }
+}
+
 function formatTime(value: string | null) {
   if (!value) return ""
   return new Date(value).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
@@ -237,6 +333,18 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [studentDetail, setStudentDetail] = useState<StudentDetail | null>(null)
   const [loadingStudentDetail, setLoadingStudentDetail] = useState(false)
   const [expandedSpeakingId, setExpandedSpeakingId] = useState<string | null>(null)
+  const [studentSearch, setStudentSearch] = useState("")
+  const [studentStatusFilter, setStudentStatusFilter] = useState<"all" | "active" | "paused">("all")
+  const [studentRiskFilter, setStudentRiskFilter] = useState<
+    "all" | "low_accuracy" | "inactive_7d" | "proctor_alerts"
+  >("all")
+  const [studentSort, setStudentSort] = useState<
+    "recent" | "accuracy_desc" | "accuracy_asc" | "sessions_desc" | "name_asc"
+  >("recent")
+  const [detailLevelFilter, setDetailLevelFilter] = useState<string>("all")
+  const [detailTypeFilter, setDetailTypeFilter] = useState<string>("all")
+  const [detailDateRange, setDetailDateRange] = useState<"all" | "7d" | "30d">("all")
+  const [expandedExamSubId, setExpandedExamSubId] = useState<string | null>(null)
   
   // Topics tab state
   const [topics, setTopics] = useState<TopicItem[]>([])
@@ -386,10 +494,30 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [aiCount, setAiCount] = useState(5)
   const [aiMode, setAiMode] = useState<ExerciseGenMode>("interactive_mix")
   const [aiTier, setAiTier] = useState<"heavy" | "lightweight">("heavy")
+  const [teacherNotes, setTeacherNotes] = useState("")
+  const [captureMode, setCaptureMode] = useState<CaptureMode>("digitize")
+  const [bookImages, setBookImages] = useState<BookCaptureImage[]>([])
+  const [draggingBookImages, setDraggingBookImages] = useState(false)
   const [previewBeforeSave, setPreviewBeforeSave] = useState(true)
   const [previewItems, setPreviewItems] = useState<PreviewExerciseItem[]>([])
   const [previewMeta, setPreviewMeta] = useState<{ modelUsed?: string; qaText?: string } | null>(null)
+  const [lastRequestedCount, setLastRequestedCount] = useState(5)
+  const [regeneratingPreviewId, setRegeneratingPreviewId] = useState<string | null>(null)
+  const [fillingMissing, setFillingMissing] = useState(false)
   const [savingPreview, setSavingPreview] = useState(false)
+  const [listeningDraft, setListeningDraft] = useState<ListeningAudioDraft>({
+    audioSource: "recording",
+    audioUrl: "",
+    youtubeUrl: "",
+    youtubeVideoId: "",
+    maxPlays: 2,
+    transcript: "",
+  })
+  const [speakingModeDraft, setSpeakingModeDraft] = useState<"guided_choices" | "photo_discussion">(
+    "guided_choices",
+  )
+  const [speakingPhotoUrl, setSpeakingPhotoUrl] = useState("")
+  const [uploadingSpeakingPhoto, setUploadingSpeakingPhoto] = useState(false)
   const [exerciseForm, setExerciseForm] = useState({
     exerciseType: "multiple_choice" as ExerciseType,
     prompt: "",
@@ -426,6 +554,51 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     prTargetPhrase: "",
     prFocusSound: "",
     prSlowTipsEs: "",
+    // Cambridge Reading fields
+    crPartLabel: "Reading Part 1",
+    crArtifactType: "phone_sms" as CambridgeReadingArtifactType,
+    crArtifactTitle: "",
+    crSender: "",
+    crRecipient: "",
+    crSubject: "",
+    crBody: "",
+    crFooterNote: "",
+    crQuestionStem: "",
+    // Cambridge Listening fields
+    clPartLabel: "Listening Part 1",
+    clAudioDraft: {
+      audioSource: "upload",
+      audioUrl: "",
+      youtubeUrl: "",
+      youtubeVideoId: "",
+      maxPlays: 2,
+      transcript: "",
+    } as ListeningAudioDraft,
+    clQuestions: [
+      { id: "q_1", prompt: "", options: ["", "", ""], correctAnswerIndex: 0, explanation: "" },
+    ] as CambridgeListeningQuestion[],
+    // Cambridge Writing fields
+    cwPartLabel: "Writing Part 1",
+    cwTaskKind: "email" as CambridgeWritingPayload["taskKind"],
+    cwStimulusTitle: "",
+    cwStimulusSender: "",
+    cwStimulusBody: "",
+    cwAnnotationsText: "",
+    cwChecklistText: "",
+    cwMinWords: 80,
+    cwMaxWords: 120,
+    cwModelAnswer: "",
+    // Cambridge Speaking fields
+    csPartLabel: "Speaking Part 1",
+    csSpeakingMode: "guided_choices" as "guided_choices" | "photo_discussion",
+    csImageUrl: "",
+    csVisualAnalysis: "",
+    csRememberTipsText: "",
+    csStarterPhrasesText: "",
+    csFollowUpText: "",
+    csTurns: [
+      { id: "turn_1", question: "", options: ["", "", ""], correctIndex: 0, explanation: "" },
+    ] as CambridgeSpeakingTurn[],
   })
 
   // Invitations tab state
@@ -788,6 +961,47 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
       prTargetPhrase: "",
       prFocusSound: "",
       prSlowTipsEs: "",
+      crPartLabel: "Reading Part 1",
+      crArtifactType: "phone_sms",
+      crArtifactTitle: "",
+      crSender: "",
+      crRecipient: "",
+      crSubject: "",
+      crBody: "",
+      crFooterNote: "",
+      crQuestionStem: "",
+      clPartLabel: "Listening Part 1",
+      clAudioDraft: {
+        audioSource: "upload",
+        audioUrl: "",
+        youtubeUrl: "",
+        youtubeVideoId: "",
+        maxPlays: 2,
+        transcript: "",
+      },
+      clQuestions: [
+        { id: "q_1", prompt: "", options: ["", "", ""], correctAnswerIndex: 0, explanation: "" },
+      ],
+      cwPartLabel: "Writing Part 1",
+      cwTaskKind: "email",
+      cwStimulusTitle: "",
+      cwStimulusSender: "",
+      cwStimulusBody: "",
+      cwAnnotationsText: "",
+      cwChecklistText: "",
+      cwMinWords: 80,
+      cwMaxWords: 120,
+      cwModelAnswer: "",
+      csPartLabel: "Speaking Part 1",
+      csSpeakingMode: "guided_choices",
+      csImageUrl: "",
+      csVisualAnalysis: "",
+      csRememberTipsText: "",
+      csStarterPhrasesText: "",
+      csFollowUpText: "",
+      csTurns: [
+        { id: "turn_1", question: "", options: ["", "", ""], correctIndex: 0, explanation: "" },
+      ],
     })
   }
 
@@ -823,6 +1037,244 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
         phonetic: exerciseForm.phonetic,
         spanishTranslation: exerciseForm.spanishTranslation,
         difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "cambridge_reading") {
+      if (!exerciseForm.crBody.trim()) {
+        setMessage({ text: "Cambridge Reading requiere el texto del artefacto (SMS, email, cartel o pasaje).", error: true })
+        setBusy(false)
+        return
+      }
+      const options = [
+        exerciseForm.option0,
+        exerciseForm.option1,
+        exerciseForm.option2,
+        exerciseForm.option3,
+      ].filter((o) => o.trim().length > 0)
+      if (options.length < 2) {
+        setMessage({ text: "Por favor ingresá al menos 2 opciones (lo ideal en Part 1 son 3: A, B y C).", error: true })
+        setBusy(false)
+        return
+      }
+      const correctIdx = Math.min(exerciseForm.correctAnswerIndex, options.length - 1)
+      const crPayload: CambridgeReadingPayload = {
+        partLabel: exerciseForm.crPartLabel.trim() || "Reading Part 1",
+        artifactType: exerciseForm.crArtifactType,
+        artifactTitle: exerciseForm.crArtifactTitle.trim() || undefined,
+        sender: exerciseForm.crSender.trim() || undefined,
+        recipient: exerciseForm.crRecipient.trim() || undefined,
+        subject: exerciseForm.crSubject.trim() || undefined,
+        body: exerciseForm.crBody.trim(),
+        footerNote: exerciseForm.crFooterNote.trim() || undefined,
+        questionStem: exerciseForm.crQuestionStem.trim() || undefined,
+      }
+      bodyPayload = {
+        exerciseType: "cambridge_reading",
+        prompt:
+          exerciseForm.prompt.trim() ||
+          exerciseForm.crQuestionStem.trim() ||
+          "Read the text and choose the correct answer.",
+        options,
+        correctAnswerIndex: correctIdx,
+        expectedAnswer: options[correctIdx] ?? "",
+        payload: crPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "cambridge_listening") {
+      const cleanQuestions = exerciseForm.clQuestions
+        .map((q, idx) => {
+          const opts = (q.options ?? []).map((o) => o.trim()).filter(Boolean)
+          if (!q.prompt.trim() || opts.length < 2) return null
+          const idxAns = Math.min(q.correctAnswerIndex ?? 0, opts.length - 1)
+          return {
+            id: q.id || `q_${idx + 1}`,
+            prompt: q.prompt.trim(),
+            options: opts,
+            correctAnswerIndex: idxAns,
+            expectedAnswer: opts[idxAns],
+            explanation: q.explanation?.trim() || undefined,
+          } satisfies CambridgeListeningQuestion
+        })
+        .filter((q): q is NonNullable<typeof q> => Boolean(q))
+
+      if (cleanQuestions.length === 0) {
+        setMessage({ text: "Cambridge Listening requiere al menos 1 pregunta con 2 o 3 opciones.", error: true })
+        setBusy(false)
+        return
+      }
+      if (
+        !exerciseForm.clAudioDraft.audioUrl.trim() &&
+        !exerciseForm.clAudioDraft.youtubeVideoId.trim() &&
+        !exerciseForm.clAudioDraft.transcript.trim()
+      ) {
+        setMessage({
+          text: "Subí un audio, grabá un audio, pegá un link de YouTube o ingresá un guion.",
+          error: true,
+        })
+        setBusy(false)
+        return
+      }
+      const clPayload: CambridgeListeningPayload = {
+        partLabel: exerciseForm.clPartLabel.trim() || "Listening Part 1",
+        audioSource: exerciseForm.clAudioDraft.audioSource,
+        audioUrl: exerciseForm.clAudioDraft.audioUrl.trim() || undefined,
+        youtubeUrl: exerciseForm.clAudioDraft.youtubeUrl.trim() || undefined,
+        youtubeVideoId: exerciseForm.clAudioDraft.youtubeVideoId.trim() || undefined,
+        startSec: exerciseForm.clAudioDraft.startSec,
+        endSec: exerciseForm.clAudioDraft.endSec,
+        maxPlays: exerciseForm.clAudioDraft.maxPlays,
+        transcript: exerciseForm.clAudioDraft.transcript.trim() || undefined,
+        questions: cleanQuestions,
+      }
+      bodyPayload = {
+        exerciseType: "cambridge_listening",
+        prompt:
+          exerciseForm.prompt.trim() ||
+          `Listen carefully and answer ${cleanQuestions.length} question(s).`,
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer: `${cleanQuestions.length} preguntas de comprensión auditiva`,
+        payload: clPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "cambridge_writing") {
+      if (!exerciseForm.cwStimulusBody.trim()) {
+        setMessage({ text: "Cambridge Writing requiere la consigna o estímulo del ejercicio.", error: true })
+        setBusy(false)
+        return
+      }
+      const annotations = exerciseForm.cwAnnotationsText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+      const checklist = exerciseForm.cwChecklistText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+      const cwPayload: CambridgeWritingPayload = {
+        partLabel: exerciseForm.cwPartLabel.trim() || "Writing Part 1",
+        taskKind: exerciseForm.cwTaskKind,
+        stimulusTitle: exerciseForm.cwStimulusTitle.trim() || undefined,
+        stimulusSender: exerciseForm.cwStimulusSender.trim() || undefined,
+        stimulusBody: exerciseForm.cwStimulusBody.trim(),
+        annotations: annotations.length > 0 ? annotations : undefined,
+        checklist: checklist.length > 0 ? checklist : ["Responder todos los puntos de la consigna."],
+        minWords: Math.max(20, Number(exerciseForm.cwMinWords) || 80),
+        maxWords: Math.max(30, Number(exerciseForm.cwMaxWords) || 120),
+        modelAnswer: exerciseForm.cwModelAnswer.trim() || undefined,
+      }
+      bodyPayload = {
+        exerciseType: "cambridge_writing",
+        prompt:
+          exerciseForm.prompt.trim() ||
+          `Write your ${cwPayload.taskKind} (${cwPayload.minWords}-${cwPayload.maxWords} words).`,
+        options: [],
+        correctAnswerIndex: 0,
+        expectedAnswer:
+          cwPayload.modelAnswer || `${cwPayload.taskKind} (${cwPayload.minWords}-${cwPayload.maxWords} words)`,
+        payload: cwPayload,
+        explanation: exerciseForm.explanation,
+        word: exerciseForm.word,
+        phonetic: exerciseForm.phonetic,
+        spanishTranslation: exerciseForm.spanishTranslation,
+        difficulty: exerciseForm.difficulty,
+      }
+    } else if (type === "cambridge_speaking") {
+      if (exerciseForm.csSpeakingMode === "photo_discussion") {
+        if (!exerciseForm.csVisualAnalysis.trim() && !exerciseForm.csImageUrl.trim()) {
+          setMessage({
+            text: "Speaking Part 2 requiere subir la foto o describir el análisis visual.",
+            error: true,
+          })
+          setBusy(false)
+          return
+        }
+        const csPayload: CambridgeSpeakingPayload = {
+          partLabel: exerciseForm.csPartLabel.trim() || "Speaking Part 2",
+          speakingMode: "photo_discussion",
+          imageUrl: exerciseForm.csImageUrl.trim() || undefined,
+          visualAnalysis:
+            exerciseForm.csVisualAnalysis.trim() ||
+            "Photograph for Cambridge Speaking Part 2 interactive description.",
+          rememberTips: exerciseForm.csRememberTipsText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean),
+          starterPhrases: exerciseForm.csStarterPhrasesText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean),
+          followUpQuestions: exerciseForm.csFollowUpText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean),
+        }
+        bodyPayload = {
+          exerciseType: "cambridge_speaking",
+          prompt:
+            exerciseForm.prompt.trim() ||
+            "Look at the photograph and describe what you can see.",
+          options: [],
+          correctAnswerIndex: 0,
+          expectedAnswer: `Speaking Part 2: ${(csPayload.visualAnalysis ?? "").slice(0, 90)}`,
+          payload: csPayload,
+          explanation: exerciseForm.explanation,
+          word: exerciseForm.word,
+          phonetic: exerciseForm.phonetic,
+          spanishTranslation: exerciseForm.spanishTranslation,
+          difficulty: exerciseForm.difficulty,
+        }
+      } else {
+        const cleanTurns = exerciseForm.csTurns
+          .map((t, idx) => {
+            const opts = t.options.map((o) => o.trim()).filter(Boolean)
+            if (!t.question.trim() || opts.length < 2) return null
+            const cIdx = Math.min(t.correctIndex, opts.length - 1)
+            return {
+              id: t.id || `turn_${idx + 1}`,
+              question: t.question.trim(),
+              options: opts,
+              correctIndex: cIdx,
+              explanation: t.explanation?.trim() || undefined,
+            } satisfies CambridgeSpeakingTurn
+          })
+          .filter((t): t is NonNullable<typeof t> => Boolean(t))
+
+        if (cleanTurns.length === 0) {
+          setMessage({
+            text: "Speaking guiado requiere al menos 1 pregunta del examinador con 2 o 3 opciones.",
+            error: true,
+          })
+          setBusy(false)
+          return
+        }
+        const csPayload: CambridgeSpeakingPayload = {
+          partLabel: exerciseForm.csPartLabel.trim() || "Speaking Part 1",
+          speakingMode: "guided_choices",
+          turns: cleanTurns,
+        }
+        bodyPayload = {
+          exerciseType: "cambridge_speaking",
+          prompt:
+            exerciseForm.prompt.trim() ||
+            "Listen to the examiner and say the best natural response aloud.",
+          options: [],
+          correctAnswerIndex: 0,
+          expectedAnswer: `${cleanTurns.length} turnos de Speaking guiado`,
+          payload: csPayload,
+          explanation: exerciseForm.explanation,
+          word: exerciseForm.word,
+          phonetic: exerciseForm.phonetic,
+          spanishTranslation: exerciseForm.spanishTranslation,
+          difficulty: exerciseForm.difficulty,
+        }
       }
     } else if (type === "open_response") {
       if (!exerciseForm.expectedAnswer.trim()) {
@@ -1013,9 +1465,52 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     }
   }
 
+  async function uploadPersistentPhotoAsset(file: File): Promise<string | null> {
+    setUploadingSpeakingPhoto(true)
+    try {
+      const fd = new FormData()
+      fd.append("file", file)
+      const res = await fetch("/api/teacher/assets/upload", { method: "POST", body: fd })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.asset?.url) {
+        throw new Error(data.error ?? "No se pudo subir la imagen.")
+      }
+      return String(data.asset.url)
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : "Error al subir imagen.", error: true })
+      return null
+    } finally {
+      setUploadingSpeakingPhoto(false)
+    }
+  }
+
+  async function handleAddBookFiles(fileList: FileList | File[]) {
+    const incoming = Array.from(fileList).filter((f) => f.type.startsWith("image/"))
+    if (incoming.length === 0) {
+      setMessage({ text: "Seleccioná archivos de imagen (PNG, JPG o WebP).", error: true })
+      return
+    }
+    const availableSlots = Math.max(0, 4 - bookImages.length)
+    if (availableSlots === 0) {
+      setMessage({ text: "Máximo 4 capturas por generación.", error: true })
+      return
+    }
+    try {
+      const processed = await Promise.all(incoming.slice(0, availableSlots).map(compressImageFileToInline))
+      setBookImages((prev) => [...prev, ...processed].slice(0, 4))
+      if (aiMode === "cambridge_speaking" && speakingModeDraft === "photo_discussion" && !speakingPhotoUrl && incoming[0]) {
+        const uploadedUrl = await uploadPersistentPhotoAsset(incoming[0])
+        if (uploadedUrl) setSpeakingPhotoUrl(uploadedUrl)
+      }
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : "Error al procesar imagen.", error: true })
+    }
+  }
+
   async function generateWithAi() {
     if (!selectedTopicSlug) return
     setGeneratingAi(true)
+    setLastRequestedCount(aiCount)
     setMessage(null)
     try {
       const res = await fetch("/api/teacher/exercises/generate", {
@@ -1029,6 +1524,42 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           tier: aiTier,
           runQa: true,
           previewOnly: previewBeforeSave,
+          teacherNotes: teacherNotes.trim() || undefined,
+          captureMode:
+            aiMode === "cambridge_reading" ||
+            aiMode === "cambridge_writing" ||
+            aiMode === "cambridge_speaking"
+              ? captureMode
+              : undefined,
+          images:
+            (aiMode === "cambridge_reading" ||
+              aiMode === "cambridge_writing" ||
+              aiMode === "cambridge_listening" ||
+              aiMode === "cambridge_speaking") &&
+            bookImages.length > 0
+              ? bookImages.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }))
+              : undefined,
+          audioBase64:
+            aiMode === "cambridge_listening" ? listeningDraft.audioBase64 : undefined,
+          listeningMeta:
+            aiMode === "cambridge_listening"
+              ? {
+                  audioSource: listeningDraft.audioSource,
+                  audioUrl: listeningDraft.audioUrl || undefined,
+                  youtubeUrl: listeningDraft.youtubeUrl || undefined,
+                  startSec: listeningDraft.startSec,
+                  endSec: listeningDraft.endSec,
+                  maxPlays: listeningDraft.maxPlays,
+                  transcript: listeningDraft.transcript.trim() || undefined,
+                }
+              : undefined,
+          speakingMeta:
+            aiMode === "cambridge_speaking"
+              ? {
+                  speakingMode: speakingModeDraft,
+                  imageUrl: speakingPhotoUrl || undefined,
+                }
+              : undefined,
         }),
       })
       const data = await res.json()
@@ -1064,6 +1595,163 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
       setMessage({ text: err instanceof Error ? err.message : "AI generation failed", error: true })
     } finally {
       setGeneratingAi(false)
+    }
+  }
+
+  async function regenerateSinglePreviewItem(localId: string) {
+    const target = previewItems.find((p) => p.localId === localId)
+    if (!target || !selectedTopicSlug) return
+    setRegeneratingPreviewId(localId)
+    setMessage(null)
+    try {
+      const res = await fetch("/api/teacher/exercises/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          topicSlug: selectedTopicSlug,
+          level: exerciseLevel,
+          count: 1,
+          mode: target.exerciseType as ExerciseGenMode,
+          tier: aiTier,
+          runQa: true,
+          previewOnly: true,
+          teacherNotes: teacherNotes.trim() || undefined,
+          captureMode:
+            target.exerciseType === "cambridge_reading" ||
+            target.exerciseType === "cambridge_writing" ||
+            target.exerciseType === "cambridge_speaking"
+              ? captureMode
+              : undefined,
+          images:
+            (target.exerciseType === "cambridge_reading" ||
+              target.exerciseType === "cambridge_writing" ||
+              target.exerciseType === "cambridge_listening" ||
+              target.exerciseType === "cambridge_speaking") &&
+            bookImages.length > 0
+              ? bookImages.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }))
+              : undefined,
+          audioBase64:
+            target.exerciseType === "cambridge_listening" ? listeningDraft.audioBase64 : undefined,
+          listeningMeta:
+            target.exerciseType === "cambridge_listening"
+              ? {
+                  audioSource: listeningDraft.audioSource,
+                  audioUrl: listeningDraft.audioUrl || undefined,
+                  youtubeUrl: listeningDraft.youtubeUrl || undefined,
+                  startSec: listeningDraft.startSec,
+                  endSec: listeningDraft.endSec,
+                  maxPlays: listeningDraft.maxPlays,
+                  transcript: listeningDraft.transcript.trim() || undefined,
+                }
+              : undefined,
+          speakingMeta:
+            target.exerciseType === "cambridge_speaking"
+              ? {
+                  speakingMode: speakingModeDraft,
+                  imageUrl: speakingPhotoUrl || undefined,
+                }
+              : undefined,
+          excludePrompts: previewItems.map((p) => p.prompt).filter(Boolean),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? "No se pudo regenerar el ejercicio.")
+      const replacement = Array.isArray(data.items) ? data.items[0] : null
+      if (!replacement) {
+        setMessage({ text: "La IA no devolvió un reemplazo válido en este intento.", error: true })
+        return
+      }
+      setPreviewItems((prev) =>
+        prev.map((p) =>
+          p.localId === localId
+            ? {
+                ...replacement,
+                localId: `preview_${Date.now()}_regen`,
+                selected: p.selected,
+              }
+            : p,
+        ),
+      )
+      setMessage({ text: "✓ Ejercicio regenerado en la vista previa." })
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : "Error al regenerar.", error: true })
+    } finally {
+      setRegeneratingPreviewId(null)
+    }
+  }
+
+  async function fillMissingPreviewItems() {
+    if (!selectedTopicSlug) return
+    const missing = Math.max(0, lastRequestedCount - previewItems.length)
+    if (missing <= 0) return
+    setFillingMissing(true)
+    setMessage(null)
+    try {
+      const res = await fetch("/api/teacher/exercises/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          topicSlug: selectedTopicSlug,
+          level: exerciseLevel,
+          count: missing,
+          mode: aiMode,
+          tier: aiTier,
+          runQa: true,
+          previewOnly: true,
+          teacherNotes: teacherNotes.trim() || undefined,
+          captureMode:
+            aiMode === "cambridge_reading" ||
+            aiMode === "cambridge_writing" ||
+            aiMode === "cambridge_speaking"
+              ? captureMode
+              : undefined,
+          images:
+            (aiMode === "cambridge_reading" ||
+              aiMode === "cambridge_writing" ||
+              aiMode === "cambridge_listening" ||
+              aiMode === "cambridge_speaking") &&
+            bookImages.length > 0
+              ? bookImages.map(({ mimeType, dataBase64 }) => ({ mimeType, dataBase64 }))
+              : undefined,
+          audioBase64:
+            aiMode === "cambridge_listening" ? listeningDraft.audioBase64 : undefined,
+          listeningMeta:
+            aiMode === "cambridge_listening"
+              ? {
+                  audioSource: listeningDraft.audioSource,
+                  audioUrl: listeningDraft.audioUrl || undefined,
+                  youtubeUrl: listeningDraft.youtubeUrl || undefined,
+                  startSec: listeningDraft.startSec,
+                  endSec: listeningDraft.endSec,
+                  maxPlays: listeningDraft.maxPlays,
+                  transcript: listeningDraft.transcript.trim() || undefined,
+                }
+              : undefined,
+          speakingMeta:
+            aiMode === "cambridge_speaking"
+              ? {
+                  speakingMode: speakingModeDraft,
+                  imageUrl: speakingPhotoUrl || undefined,
+                }
+              : undefined,
+          excludePrompts: previewItems.map((p) => p.prompt).filter(Boolean),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? "No se pudieron completar los faltantes.")
+      const added = Array.isArray(data.items)
+        ? data.items.map((item: Omit<PreviewExerciseItem, "localId" | "selected">, idx: number) => ({
+            ...item,
+            localId: `preview_${Date.now()}_fill_${idx}`,
+            selected: true,
+          }))
+        : []
+      setPreviewItems((prev) => [...prev, ...added])
+      setMessage({ text: `✓ Se agregaron ${added.length} ejercicios a la vista previa.` })
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : "Error al completar faltantes.", error: true })
+    } finally {
+      setFillingMissing(false)
     }
   }
 
@@ -1176,6 +1864,14 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             <BookOpen size={14} /> Exercise Bank
           </button>
           <button
+            onClick={() => setActiveTab("exams")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded flex items-center gap-1.5 transition-colors ${
+              activeTab === "exams" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <ListOrdered size={14} /> Exámenes
+          </button>
+          <button
             onClick={() => setActiveTab("invitations")}
             className={`px-3 py-1.5 text-xs font-semibold rounded flex items-center gap-1.5 transition-colors ${
               activeTab === "invitations" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -1281,15 +1977,181 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               </div>
 
               {/* Performance by Topic */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/20 p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <Filter size={14} /> Filtros del detalle del alumno
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={detailLevelFilter}
+                    onChange={(e) => setDetailLevelFilter(e.target.value)}
+                    className="input-field text-xs py-1 min-h-8 w-40"
+                    aria-label="Filtrar por nivel"
+                  >
+                    <option value="all">Todos los niveles</option>
+                    {cefrLevels.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.code} {l.exam}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={detailTypeFilter}
+                    onChange={(e) => setDetailTypeFilter(e.target.value)}
+                    className="input-field text-xs py-1 min-h-8 w-44"
+                    aria-label="Filtrar por tipo de ejercicio"
+                  >
+                    <option value="all">Todos los formatos</option>
+                    {(Object.keys(EXERCISE_TYPE_LABELS) as ExerciseType[]).map((t) => (
+                      <option key={t} value={t}>
+                        {EXERCISE_TYPE_LABELS[t].es}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={detailDateRange}
+                    onChange={(e) => setDetailDateRange(e.target.value as "all" | "7d" | "30d")}
+                    className="input-field text-xs py-1 min-h-8 w-36"
+                    aria-label="Filtrar por ventana temporal"
+                  >
+                    <option value="all">Todo el historial</option>
+                    <option value="7d">Últimos 7 días</option>
+                    <option value="30d">Últimos 30 días</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Recurring Decision-1 Error Patterns */}
+              {studentDetail.errorPatterns && studentDetail.errorPatterns.length > 0 && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 flex flex-col gap-2.5">
+                  <h3 className="text-sm font-semibold text-destructive">
+                    Patrones de error detectados (Decision-1)
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {studentDetail.errorPatterns.map((pat) => (
+                      <span
+                        key={pat.category}
+                        className="tag text-xs border-destructive/40 bg-card text-foreground"
+                      >
+                        <strong>{pat.labelEs}:</strong> {pat.count}x
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Private Exam Submissions */}
+              {studentDetail.examSubmissions && studentDetail.examSubmissions.length > 0 && (
+                <div className="flex flex-col gap-3">
+                  <h3 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+                    <ClipboardList size={18} className="text-primary" />
+                    Exámenes Privados ({studentDetail.examSubmissions.length})
+                  </h3>
+                  <div className="flex flex-col gap-2.5">
+                    {studentDetail.examSubmissions.map((sub) => {
+                      const isExpanded = expandedExamSubId === sub.id
+                      return (
+                        <div key={sub.id} className="border border-border bg-card rounded-lg p-4 flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-secondary border border-border">
+                                {sub.code}
+                              </span>
+                              <span className="font-semibold text-sm">{sub.title}</span>
+                              <span
+                                className={`tag text-[10px] uppercase ${
+                                  sub.gradeStatus === "promoted"
+                                    ? "text-primary border-primary/50"
+                                    : sub.gradeStatus === "passed"
+                                    ? "text-emerald-700 border-emerald-500/40"
+                                    : "text-destructive border-destructive/40"
+                                }`}
+                              >
+                                {sub.gradeStatus === "promoted"
+                                  ? "Promocionado"
+                                  : sub.gradeStatus === "passed"
+                                  ? "Aprobado"
+                                  : "Desaprobado"}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-mono font-bold text-primary">
+                                {sub.earnedPoints}/{sub.totalPoints} ({sub.percentage}%)
+                              </span>
+                              {sub.violationsCount > 0 && (
+                                <span className="tag text-[10px] text-amber-800 border-amber-500/50 bg-amber-50">
+                                  <AlertTriangle size={10} className="mr-1" />
+                                  {sub.violationsCount} alertas
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setExpandedExamSubId(isExpanded ? null : sub.id)}
+                                className="button-secondary py-1 px-2.5 text-xs min-h-7"
+                              >
+                                {isExpanded ? "Ocultar proctor" : "Ver proctor"}
+                              </button>
+                            </div>
+                          </div>
+                          {sub.teacherFeedback && (
+                            <p className="text-xs text-muted-foreground bg-secondary/40 p-2 rounded">
+                              <strong>Devolución:</strong> {sub.teacherFeedback}
+                            </p>
+                          )}
+                          {isExpanded && (
+                            <div className="border-t border-border pt-2 flex flex-wrap gap-1.5 text-[10px] font-mono">
+                              {Array.isArray(sub.proctorEvents) && sub.proctorEvents.length > 0 ? (
+                                sub.proctorEvents.map((ev, eIdx) => (
+                                  <span key={eIdx} className="tag">
+                                    {ev.type} · {formatTime(ev.ts)}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-muted-foreground">Sin eventos proctor registrados.</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Performance by Topic */}
+              {(() => {
+                const cutoffMs =
+                  detailDateRange === "7d"
+                    ? Date.now() - 7 * 86400_000
+                    : detailDateRange === "30d"
+                    ? Date.now() - 30 * 86400_000
+                    : 0
+                const filteredTopicStats = studentDetail.topicStats.filter(
+                  (stat) => detailLevelFilter === "all" || stat.level === detailLevelFilter,
+                )
+                const filteredMistakes = studentDetail.mistakes.filter((m) => {
+                  if (detailLevelFilter !== "all" && m.level !== detailLevelFilter) return false
+                  if (detailTypeFilter !== "all" && m.exerciseType !== detailTypeFilter) return false
+                  if (cutoffMs > 0 && Date.parse(m.answeredAt) < cutoffMs) return false
+                  return true
+                })
+                const filteredRounds = studentDetail.rounds.filter((r) => {
+                  if (detailLevelFilter !== "all" && r.level !== detailLevelFilter) return false
+                  if (cutoffMs > 0 && Date.parse(r.startedAt) < cutoffMs) return false
+                  return true
+                })
+
+                return (
+                  <>
               <div className="flex flex-col gap-3">
                 <h3 className="text-lg font-semibold tracking-tight">Performance by Topic</h3>
-                {studentDetail.topicStats.length === 0 ? (
+                {filteredTopicStats.length === 0 ? (
                   <p className="text-sm text-muted-foreground border border-dashed border-border p-4">
-                    No topic attempts recorded yet.
+                    No topic attempts recorded yet for the active filters.
                   </p>
                 ) : (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {studentDetail.topicStats.map((stat) => (
+                    {filteredTopicStats.map((stat) => (
                       <div key={`${stat.topicSlug}-${stat.level}`} className="border border-border bg-card p-4 flex flex-col gap-2">
                         <div className="flex items-center justify-between">
                           <span className="tag text-[10px] font-mono">{stat.level}</span>
@@ -1317,16 +2179,16 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-semibold tracking-tight">
-                    Where the student struggles ({studentDetail.mistakes.length} mistakes)
+                    Where the student struggles ({filteredMistakes.length} mistakes)
                   </h3>
                 </div>
-                {studentDetail.mistakes.length === 0 ? (
+                {filteredMistakes.length === 0 ? (
                   <div className="border border-dashed border-border bg-card/60 p-6 text-sm text-muted-foreground">
-                    ✓ Great job! No recorded mistakes for this student.
+                    ✓ No mistakes matching the selected filters.
                   </div>
                 ) : (
                   <div className="flex flex-col divide-y divide-border border border-border bg-card">
-                    {studentDetail.mistakes.map((m, i) => (
+                    {filteredMistakes.map((m, i) => (
                       <div key={m.id || i} className="p-5 flex flex-col gap-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1364,7 +2226,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
 
               {/* Practice Session History */}
               <div className="flex flex-col gap-3">
-                <h3 className="text-lg font-semibold tracking-tight">Recent Sessions History</h3>
+                <h3 className="text-lg font-semibold tracking-tight">Recent Sessions History ({filteredRounds.length})</h3>
                 <div className="overflow-x-auto border border-border bg-card">
                   <table className="w-full text-left text-sm">
                     <thead>
@@ -1377,7 +2239,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {studentDetail.rounds.map((r) => (
+                      {filteredRounds.map((r) => (
                         <tr key={r.id}>
                           <td className="px-5 py-3 font-medium">{r.topicTitle}</td>
                           <td className="px-5 py-3 font-mono text-xs">{r.level}</td>
@@ -1396,6 +2258,9 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                   </table>
                 </div>
               </div>
+                  </>
+                )
+              })()}
 
               {/* Live Speaking Sessions (Gemini 4 Live + Decision 1) */}
               <div className="flex flex-col gap-3">
@@ -1491,47 +2356,270 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               </div>
             </div>
           ) : (
-            /* Student List View */
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between">
+            /* Student List View with KPIs, Search, Combined Filters & CSV Export */
+            (() => {
+              const nowMs = Date.now()
+              const sevenDaysMs = 7 * 86400_000
+              const activeCount = students.filter((s) => s.status !== "paused").length
+              const accList = students
+                .filter((s) => s.totalAnswers > 0)
+                .map((s) => Math.round((s.correctAnswers / s.totalAnswers) * 100))
+              const globalAvgAcc =
+                accList.length > 0
+                  ? Math.round(accList.reduce((a, b) => a + b, 0) / accList.length)
+                  : null
+              const totalSessionsPlusExams = students.reduce(
+                (sum, s) => sum + (s.sessions ?? 0) + (s.examsSubmitted ?? 0),
+                0,
+              )
+              const atRiskCount = students.filter((s) => {
+                const acc = s.totalAnswers > 0 ? (s.correctAnswers / s.totalAnswers) * 100 : null
+                const inactive =
+                  !s.lastActivity || nowMs - Date.parse(s.lastActivity) > sevenDaysMs
+                return (acc !== null && acc < 60) || inactive
+              }).length
+
+              const filteredStudents = students
+                .filter((s) => {
+                  const q = studentSearch.trim().toLowerCase()
+                  if (q) {
+                    const nameMatch = (s.name ?? "").toLowerCase().includes(q)
+                    const emailMatch = s.email.toLowerCase().includes(q)
+                    if (!nameMatch && !emailMatch) return false
+                  }
+                  if (studentStatusFilter === "active" && s.status === "paused") return false
+                  if (studentStatusFilter === "paused" && s.status !== "paused") return false
+                  if (studentRiskFilter === "low_accuracy") {
+                    const acc = s.totalAnswers > 0 ? (s.correctAnswers / s.totalAnswers) * 100 : 100
+                    if (acc >= 60) return false
+                  } else if (studentRiskFilter === "inactive_7d") {
+                    const inactive =
+                      !s.lastActivity || nowMs - Date.parse(s.lastActivity) > sevenDaysMs
+                    if (!inactive) return false
+                  } else if (studentRiskFilter === "proctor_alerts") {
+                    if ((s.examViolations ?? 0) === 0) return false
+                  }
+                  return true
+                })
+                .sort((a, b) => {
+                  const accA = a.totalAnswers > 0 ? a.correctAnswers / a.totalAnswers : -1
+                  const accB = b.totalAnswers > 0 ? b.correctAnswers / b.totalAnswers : -1
+                  if (studentSort === "accuracy_desc") return accB - accA
+                  if (studentSort === "accuracy_asc") return accA - accB
+                  if (studentSort === "sessions_desc") return b.sessions - a.sessions
+                  if (studentSort === "name_asc") {
+                    return (a.name || a.email).localeCompare(b.name || b.email)
+                  }
+                  const tA = a.lastActivity ? Date.parse(a.lastActivity) : 0
+                  const tB = b.lastActivity ? Date.parse(b.lastActivity) : 0
+                  return tB - tA
+                })
+
+              function exportCsv() {
+                const headers = [
+                  "Nombre",
+                  "Email",
+                  "Estado",
+                  "Nivel reciente",
+                  "Sesiones",
+                  "Precision %",
+                  "Correctas",
+                  "Total respuestas",
+                  "Examenes entregados",
+                  "Promedio examenes %",
+                  "Alertas proctor",
+                  "Ultima actividad",
+                ]
+                const escape = (val: unknown) => `"${String(val ?? "").replace(/"/g, '""')}"`
+                const lines = [
+                  headers.map(escape).join(","),
+                  ...filteredStudents.map((s) => {
+                    const acc =
+                      s.totalAnswers > 0 ? Math.round((s.correctAnswers / s.totalAnswers) * 100) : ""
+                    return [
+                      s.name || s.email.split("@")[0],
+                      s.email,
+                      s.status === "paused" ? "Pausado" : "Activo",
+                      s.lastLevel ?? "",
+                      s.sessions,
+                      acc,
+                      s.correctAnswers,
+                      s.totalAnswers,
+                      s.examsSubmitted ?? 0,
+                      s.avgExamPercent ?? "",
+                      s.examViolations ?? 0,
+                      s.lastActivity ? new Date(s.lastActivity).toISOString() : "",
+                    ]
+                      .map(escape)
+                      .join(",")
+                  }),
+                ]
+                const blob = new Blob(["\ufeff" + lines.join("\n")], {
+                  type: "text/csv;charset=utf-8;",
+                })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement("a")
+                a.href = url
+                a.download = `wordshift-alumnos-${new Date().toISOString().slice(0, 10)}.csv`
+                a.click()
+                URL.revokeObjectURL(url)
+              }
+
+              return (
+            <div className="flex flex-col gap-5">
+              {/* 4 KPI Summary Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="border border-border bg-card rounded-lg p-4 flex flex-col gap-1">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                    Alumnos activos
+                  </span>
+                  <strong className="font-mono text-2xl font-bold text-foreground">
+                    {activeCount}/{students.length}
+                  </strong>
+                </div>
+                <div className="border border-border bg-card rounded-lg p-4 flex flex-col gap-1">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                    Precisión promedio
+                  </span>
+                  <strong className="font-mono text-2xl font-bold text-primary">
+                    {globalAvgAcc !== null ? `${globalAvgAcc}%` : "—"}
+                  </strong>
+                </div>
+                <div className="border border-border bg-card rounded-lg p-4 flex flex-col gap-1">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                    Actividad total
+                  </span>
+                  <strong className="font-mono text-2xl font-bold text-foreground">
+                    {totalSessionsPlusExams}
+                  </strong>
+                  <span className="text-[11px] text-muted-foreground">sesiones + exámenes</span>
+                </div>
+                <div className="border border-border bg-card rounded-lg p-4 flex flex-col gap-1">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                    En seguimiento (&lt;60% / 7d)
+                  </span>
+                  <strong className="font-mono text-2xl font-bold text-amber-700">
+                    {atRiskCount}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-semibold tracking-tight">Enrolled Students</h2>
-                  <p className="text-sm text-muted-foreground">Click any student to view detailed sessions and mistake breakdowns.</p>
+                  <p className="text-sm text-muted-foreground">
+                    Filtrá por estado, rendimiento, exámenes y exportá reportes en CSV.
+                  </p>
                 </div>
-                <span className="font-mono text-sm text-muted-foreground">{students.length} students</span>
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  disabled={filteredStudents.length === 0}
+                  className="button-secondary py-1.5 px-3 text-xs flex items-center gap-1.5"
+                >
+                  <Download size={13} /> Exportar CSV ({filteredStudents.length})
+                </button>
+              </div>
+
+              {/* Search & Combined Filters Toolbar */}
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 bg-card border border-border rounded-lg p-3">
+                <div className="relative">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Buscar nombre o email…"
+                    className="input-field text-xs pl-8 py-1 min-h-8 w-full"
+                  />
+                </div>
+                <select
+                  value={studentStatusFilter}
+                  onChange={(e) =>
+                    setStudentStatusFilter(e.target.value as "all" | "active" | "paused")
+                  }
+                  className="input-field text-xs py-1 min-h-8"
+                  aria-label="Filtrar por estado"
+                >
+                  <option value="all">Estado: Todos</option>
+                  <option value="active">Solo activos</option>
+                  <option value="paused">Solo pausados</option>
+                </select>
+                <select
+                  value={studentRiskFilter}
+                  onChange={(e) =>
+                    setStudentRiskFilter(
+                      e.target.value as "all" | "low_accuracy" | "inactive_7d" | "proctor_alerts",
+                    )
+                  }
+                  className="input-field text-xs py-1 min-h-8"
+                  aria-label="Filtrar por alerta"
+                >
+                  <option value="all">Filtro: Todos los alumnos</option>
+                  <option value="low_accuracy">Precisión &lt; 60%</option>
+                  <option value="inactive_7d">Inactivos +7 días</option>
+                  <option value="proctor_alerts">Con alertas proctor en exámenes</option>
+                </select>
+                <select
+                  value={studentSort}
+                  onChange={(e) =>
+                    setStudentSort(
+                      e.target.value as
+                        | "recent"
+                        | "accuracy_desc"
+                        | "accuracy_asc"
+                        | "sessions_desc"
+                        | "name_asc",
+                    )
+                  }
+                  className="input-field text-xs py-1 min-h-8"
+                  aria-label="Ordenar alumnos"
+                >
+                  <option value="recent">Orden: Última actividad</option>
+                  <option value="accuracy_desc">Mayor precisión</option>
+                  <option value="accuracy_asc">Menor precisión</option>
+                  <option value="sessions_desc">Más sesiones</option>
+                  <option value="name_asc">Nombre A–Z</option>
+                </select>
               </div>
 
               {loading ? (
                 <p className="text-sm text-muted-foreground">Loading students…</p>
-              ) : students.length === 0 ? (
+              ) : filteredStudents.length === 0 ? (
                 <div className="border border-dashed border-border bg-card/60 p-8 text-center text-muted-foreground">
-                  <p>No students enrolled yet. Send an invitation to your students in the Invitations tab.</p>
+                  <p>No se encontraron alumnos con los filtros actuales.</p>
                 </div>
               ) : (
                 <div className="overflow-x-auto border border-border bg-card">
                   <table className="w-full text-left text-sm">
                     <thead>
                       <tr className="border-b border-border font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                        <th className="px-5 py-3 font-medium">Student</th>
-                        <th className="px-5 py-3 font-medium">Sessions</th>
-                        <th className="px-5 py-3 font-medium">Accuracy</th>
-                        <th className="px-5 py-3 font-medium">Last Activity</th>
-                        <th className="px-5 py-3 font-medium text-right">Action</th>
+                        <th className="px-4 py-3 font-medium">Student</th>
+                        <th className="px-4 py-3 font-medium">Sessions</th>
+                        <th className="px-4 py-3 font-medium">Accuracy</th>
+                        <th className="px-4 py-3 font-medium">Exámenes</th>
+                        <th className="px-4 py-3 font-medium">Last Activity</th>
+                        <th className="px-4 py-3 font-medium text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {students.map((student) => {
+                      {filteredStudents.map((student) => {
                         const acc = student.totalAnswers > 0 ? Math.round((student.correctAnswers / student.totalAnswers) * 100) : null
                         return (
                           <tr key={student.userId} className="hover:bg-secondary/40 transition-colors">
-                            <td className="px-5 py-4">
+                            <td className="px-4 py-4">
                               <div className="flex items-center gap-3">
                                 <span className="flex size-9 shrink-0 items-center justify-center border border-border bg-secondary font-bold">
                                   <UserRound size={16} />
                                 </span>
                                 <div className="flex flex-col">
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-medium text-foreground">{student.name || student.email.split("@")[0]}</span>
+                                    {student.lastLevel && (
+                                      <span className="tag text-[10px] font-mono py-0 px-1.5">
+                                        {student.lastLevel}
+                                      </span>
+                                    )}
                                     {student.status === "paused" && (
                                       <span className="tag text-[10px] font-mono border-amber-500/50 text-amber-800 bg-amber-50 py-0.5 px-1.5">
                                         Paused
@@ -1542,15 +2630,33 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                                 </div>
                               </div>
                             </td>
-                            <td className="px-5 py-4 font-mono">{student.sessions}</td>
-                            <td className="px-5 py-4 font-mono">
-                              {acc === null ? "—" : `${acc}%`}
-                              <span className="ml-2 text-xs text-muted-foreground">
+                            <td className="px-4 py-4 font-mono">{student.sessions}</td>
+                            <td className="px-4 py-4 font-mono">
+                              <span className={acc !== null && acc < 60 ? "text-destructive font-semibold" : ""}>
+                                {acc === null ? "—" : `${acc}%`}
+                              </span>
+                              <span className="ml-1.5 text-xs text-muted-foreground">
                                 ({student.correctAnswers}/{student.totalAnswers})
                               </span>
                             </td>
-                            <td className="px-5 py-4 text-xs text-muted-foreground">{formatDate(student.lastActivity)}</td>
-                            <td className="px-5 py-4 text-right">
+                            <td className="px-4 py-4 font-mono text-xs">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span>
+                                  {student.examsSubmitted ?? 0} entr.
+                                  {typeof student.avgExamPercent === "number"
+                                    ? ` · ${student.avgExamPercent}%`
+                                    : ""}
+                                </span>
+                                {(student.examViolations ?? 0) > 0 && (
+                                  <span className="tag text-[10px] text-amber-800 border-amber-500/50 bg-amber-50 py-0 px-1">
+                                    <AlertTriangle size={10} className="mr-0.5" />
+                                    {student.examViolations}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-4 text-xs text-muted-foreground">{formatDate(student.lastActivity)}</td>
+                            <td className="px-4 py-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
@@ -1592,6 +2698,8 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                 </div>
               )}
             </div>
+              )
+            })()
           )}
         </div>
       )}
@@ -2157,18 +3265,26 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               <select
                 value={aiMode}
                 onChange={(e) => setAiMode(e.target.value as ExerciseGenMode)}
-                className="input-field py-1 text-xs w-48"
+                className="input-field py-1 text-xs w-56"
                 disabled={generatingAi}
                 aria-label="Exercise generation format"
               >
-                <option value="interactive_mix">Mixto interactivo (Todos)</option>
-                <option value="mixed">Mixto (MC + Abierta)</option>
-                <option value="multiple_choice">Opción múltiple</option>
-                <option value="open_response">Respuesta abierta</option>
-                <option value="match_pairs">Match Pairs (Conectar)</option>
-                <option value="word_scramble">Ordenar oración</option>
-                <option value="flashcard">Flashcards</option>
-                <option value="pronunciation">Pronunciación</option>
+                <optgroup label="Ejercicios rápidos">
+                  <option value="interactive_mix">Mixto interactivo (Todos)</option>
+                  <option value="mixed">Mixto (MC + Abierta)</option>
+                  <option value="multiple_choice">Opción múltiple</option>
+                  <option value="open_response">Respuesta abierta</option>
+                  <option value="match_pairs">Match Pairs (Conectar)</option>
+                  <option value="word_scramble">Ordenar oración</option>
+                  <option value="flashcard">Flashcards</option>
+                  <option value="pronunciation">Pronunciación</option>
+                </optgroup>
+                <optgroup label="Cambridge Trainer (4 Skills)">
+                  <option value="cambridge_reading">Cambridge Trainer - Reading</option>
+                  <option value="cambridge_listening">Cambridge Trainer - Listening</option>
+                  <option value="cambridge_speaking">Cambridge Trainer - Speaking</option>
+                  <option value="cambridge_writing">Cambridge Trainer - Writing</option>
+                </optgroup>
               </select>
               <select
                 value={aiTier}
@@ -2249,6 +3365,229 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             </label>
           </div>
 
+          {/* Teacher Prompt Observations + Cambridge Reading Book Capture */}
+          <div className="bg-card border border-border p-4 flex flex-col gap-4 rounded-lg">
+            <label className="flex flex-col gap-1.5 text-xs font-medium">
+              <span className="flex items-center justify-between gap-2">
+                <span>Observaciones e indicaciones para la IA (opcional)</span>
+                {teacherNotes.trim().length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTeacherNotes("")}
+                    className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                  >
+                    Limpiar notas
+                  </button>
+                )}
+              </span>
+              <textarea
+                rows={2}
+                value={teacherNotes}
+                onChange={(e) => setTeacherNotes(e.target.value)}
+                placeholder="Ej: Usá contextos escolares, mensajes SMS cortos estilo Cambridge Reading Part 1 con 3 opciones (A/B/C), evitá vocabulario técnico..."
+                className="input-field text-xs py-2"
+                maxLength={1200}
+              />
+            </label>
+
+            {aiMode === "cambridge_listening" && (
+              <div className="border-t border-border pt-4 flex flex-col gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-primary">
+                    Cambridge Trainer - Listening · Audio del docente
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Grabá un audio, subí un MP3/WAV/M4A o pegá un link de YouTube (solo audio para el alumno).
+                  </p>
+                </div>
+                <TeacherAudioSourcePicker value={listeningDraft} onChange={setListeningDraft} />
+              </div>
+            )}
+
+            {aiMode === "cambridge_speaking" && (
+              <div className="border-t border-border pt-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-primary">
+                      Cambridge Trainer - Speaking · Modalidad
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Elegí Speaking Part 1 guiado con voz + opciones o Speaking Part 2 con análisis visual de foto y Gemini 4 Live.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSpeakingModeDraft("guided_choices")}
+                      className={`px-3 py-1.5 rounded border text-xs font-medium transition-colors ${
+                        speakingModeDraft === "guided_choices"
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Part 1 · Respuesta guiada por voz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSpeakingModeDraft("photo_discussion")}
+                      className={`px-3 py-1.5 rounded border text-xs font-medium transition-colors ${
+                        speakingModeDraft === "photo_discussion"
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Part 2 · Conversación sobre foto (IA Live)
+                    </button>
+                  </div>
+                </div>
+                {speakingModeDraft === "photo_discussion" && speakingPhotoUrl && (
+                  <p className="text-[11px] font-mono text-primary">
+                    ✓ Fotografía persistida para el alumno: {speakingPhotoUrl}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {(aiMode === "cambridge_reading" ||
+              aiMode === "cambridge_writing" ||
+              aiMode === "cambridge_listening" ||
+              aiMode === "cambridge_speaking") && (
+              <div className="border-t border-border pt-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-primary">
+                      {aiMode === "cambridge_writing"
+                        ? "Cambridge Trainer - Writing · Capturas del libro (opcional)"
+                        : aiMode === "cambridge_listening"
+                        ? "Capturas de preguntas del libro (opcional)"
+                        : aiMode === "cambridge_speaking"
+                        ? speakingModeDraft === "photo_discussion"
+                          ? "Cambridge Speaking Part 2 · Fotografía del libro / escena"
+                          : "Cambridge Speaking Part 1 · Captura de libro (opcional)"
+                        : "Cambridge Trainer - Reading · Capturas del libro (opcional)"}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Subí, arrastrá o pegá (Ctrl+V) hasta 4 capturas de páginas del libro para digitalizarlas o crear variantes.
+                    </p>
+                  </div>
+                  {aiMode !== "cambridge_listening" && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCaptureMode("digitize")}
+                        className={`px-3 py-1.5 rounded border text-xs font-medium transition-colors ${
+                          captureMode === "digitize"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Digitalizar página original
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCaptureMode("similar")}
+                        className={`px-3 py-1.5 rounded border text-xs font-medium transition-colors ${
+                          captureMode === "similar"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        Generar variante similar original
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setDraggingBookImages(true)
+                  }}
+                  onDragLeave={() => setDraggingBookImages(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setDraggingBookImages(false)
+                    if (e.dataTransfer.files?.length) {
+                      void handleAddBookFiles(e.dataTransfer.files)
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const items = Array.from(e.clipboardData?.items ?? [])
+                    const files = items
+                      .filter((it) => it.type.startsWith("image/"))
+                      .map((it) => it.getAsFile())
+                      .filter((f): f is File => Boolean(f))
+                    if (files.length > 0) {
+                      e.preventDefault()
+                      void handleAddBookFiles(files)
+                    }
+                  }}
+                  tabIndex={0}
+                  className={`border-2 border-dashed rounded-md p-4 transition-colors outline-none focus:border-primary ${
+                    draggingBookImages
+                      ? "border-primary bg-primary/10"
+                      : "border-border bg-secondary/20"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Upload size={15} className="text-primary shrink-0" />
+                      <span>
+                        Arrastrá capturas aquí, pegá desde portapapeles (Ctrl+V) o seleccioná archivos ({bookImages.length}/4).
+                      </span>
+                    </div>
+                    <label className="button-secondary py-1 px-3 text-xs cursor-pointer inline-flex items-center gap-1.5">
+                      <Upload size={13} /> Elegir imágenes
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="sr-only"
+                        onChange={(e) => {
+                          if (e.target.files?.length) {
+                            void handleAddBookFiles(e.target.files)
+                            e.target.value = ""
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {bookImages.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
+                      {bookImages.map((img) => (
+                        <div
+                          key={img.id}
+                          className="relative border border-border rounded bg-card p-1.5 flex flex-col gap-1"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBookImages((prev) => prev.filter((item) => item.id !== img.id))
+                            }
+                            className="absolute -top-2 -right-2 size-5 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center shadow"
+                            title="Quitar captura"
+                          >
+                            <X size={11} />
+                          </button>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={img.previewUrl}
+                            alt={img.name}
+                            className="w-full h-24 object-cover rounded bg-secondary/40"
+                          />
+                          <span className="text-[10px] font-mono text-muted-foreground truncate">
+                            {img.name}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* AI Preview Review Panel */}
           {previewItems.length > 0 && (
             <div className="border-2 border-primary/50 bg-card p-5 flex flex-col gap-4 rounded-lg shadow-sm">
@@ -2264,6 +3603,19 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {previewItems.length < lastRequestedCount && (
+                    <button
+                      type="button"
+                      onClick={() => void fillMissingPreviewItems()}
+                      disabled={savingPreview || fillingMissing || regeneratingPreviewId !== null}
+                      className="button-secondary py-1.5 px-3 text-xs min-h-8 border-primary/50 text-primary flex items-center gap-1.5"
+                    >
+                      <RefreshCw size={12} className={fillingMissing ? "animate-spin" : ""} />
+                      {fillingMissing
+                        ? "Completando…"
+                        : `+ Completar faltantes (${lastRequestedCount - previewItems.length})`}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2317,7 +3669,22 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                             {typeLabel}
                           </span>
                         </label>
-                        {item.word && <span className="tag text-[10px] font-mono">{item.word}</span>}
+                        <div className="flex items-center gap-2">
+                          {item.word && <span className="tag text-[10px] font-mono">{item.word}</span>}
+                          <button
+                            type="button"
+                            onClick={() => void regenerateSinglePreviewItem(item.localId)}
+                            disabled={regeneratingPreviewId !== null || savingPreview || fillingMissing}
+                            className="button-secondary py-1 px-2 text-[11px] min-h-7 flex items-center gap-1"
+                            title="Regenerar este ejercicio con IA"
+                          >
+                            <RefreshCw
+                              size={11}
+                              className={regeneratingPreviewId === item.localId ? "animate-spin" : ""}
+                            />
+                            {regeneratingPreviewId === item.localId ? "Regenerando…" : "Regenerar"}
+                          </button>
+                        </div>
                       </div>
 
                       <input
@@ -2334,19 +3701,139 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                         aria-label={`Preview prompt ${idx + 1}`}
                       />
 
-                      {item.exerciseType === "multiple_choice" && item.options.length > 0 && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
+                      {(item.exerciseType === "multiple_choice" || item.exerciseType === "cambridge_reading") &&
+                        item.exerciseType === "cambridge_reading" &&
+                        item.payload &&
+                        "body" in item.payload && (
+                          <div className="border border-primary/30 rounded bg-secondary/20 p-3 flex flex-col gap-2 text-xs">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <select
+                                value={(item.payload as CambridgeReadingPayload).artifactType}
+                                onChange={(e) => {
+                                  const nextType = e.target.value as CambridgeReadingArtifactType
+                                  setPreviewItems((prev) =>
+                                    prev.map((p) =>
+                                      p.localId === item.localId && p.payload && "body" in p.payload
+                                        ? {
+                                            ...p,
+                                            payload: { ...p.payload, artifactType: nextType },
+                                          }
+                                        : p,
+                                    ),
+                                  )
+                                }}
+                                className="input-field text-[11px] min-h-7 py-0.5"
+                                aria-label={`Artifact type ${idx + 1}`}
+                              >
+                                <option value="phone_sms">SMS / WhatsApp</option>
+                                <option value="email">Email</option>
+                                <option value="sign_notice">Cartel / Aviso</option>
+                                <option value="ad_blurb">Folleto / Reseña</option>
+                                <option value="passage">Pasaje / Lectura</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={(item.payload as CambridgeReadingPayload).sender ?? ""}
+                                onChange={(e) =>
+                                  setPreviewItems((prev) =>
+                                    prev.map((p) =>
+                                      p.localId === item.localId && p.payload && "body" in p.payload
+                                        ? {
+                                            ...p,
+                                            payload: { ...p.payload, sender: e.target.value || undefined },
+                                          }
+                                        : p,
+                                    ),
+                                  )
+                                }
+                                placeholder="From / Emisor"
+                                className="input-field text-[11px] min-h-7 py-0.5"
+                              />
+                              <input
+                                type="text"
+                                value={(item.payload as CambridgeReadingPayload).subject ?? ""}
+                                onChange={(e) =>
+                                  setPreviewItems((prev) =>
+                                    prev.map((p) =>
+                                      p.localId === item.localId && p.payload && "body" in p.payload
+                                        ? {
+                                            ...p,
+                                            payload: { ...p.payload, subject: e.target.value || undefined },
+                                          }
+                                        : p,
+                                    ),
+                                  )
+                                }
+                                placeholder="Asunto / Título"
+                                className="input-field text-[11px] min-h-7 py-0.5"
+                              />
+                              <input
+                                type="text"
+                                value={(item.payload as CambridgeReadingPayload).questionStem ?? ""}
+                                onChange={(e) =>
+                                  setPreviewItems((prev) =>
+                                    prev.map((p) =>
+                                      p.localId === item.localId && p.payload && "body" in p.payload
+                                        ? {
+                                            ...p,
+                                            payload: {
+                                              ...p.payload,
+                                              questionStem: e.target.value || undefined,
+                                            },
+                                          }
+                                        : p,
+                                    ),
+                                  )
+                                }
+                                placeholder="Question stem (opcional)"
+                                className="input-field text-[11px] min-h-7 py-0.5"
+                              />
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={(item.payload as CambridgeReadingPayload).body}
+                              onChange={(e) =>
+                                setPreviewItems((prev) =>
+                                  prev.map((p) =>
+                                    p.localId === item.localId && p.payload && "body" in p.payload
+                                      ? {
+                                          ...p,
+                                          payload: { ...p.payload, body: e.target.value },
+                                        }
+                                      : p,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs py-1.5"
+                              aria-label={`Cambridge reading text ${idx + 1}`}
+                            />
+                          </div>
+                        )}
+
+                      {(item.exerciseType === "multiple_choice" || item.exerciseType === "cambridge_reading") &&
+                        item.options.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 text-xs">
                           {item.options.map((opt, optIdx) => (
-                            <div
+                            <button
                               key={optIdx}
-                              className={`p-1.5 border rounded ${
+                              type="button"
+                              onClick={() =>
+                                setPreviewItems((prev) =>
+                                  prev.map((p) =>
+                                    p.localId === item.localId
+                                      ? { ...p, correctAnswerIndex: optIdx, expectedAnswer: opt }
+                                      : p,
+                                  ),
+                                )
+                              }
+                              className={`p-1.5 border rounded text-left ${
                                 optIdx === item.correctAnswerIndex
                                   ? "border-primary bg-primary/10 text-primary font-semibold"
-                                  : "border-border bg-secondary/40 text-muted-foreground"
+                                  : "border-border bg-secondary/40 text-muted-foreground hover:border-foreground/40"
                               }`}
                             >
                               {String.fromCharCode(65 + optIdx)}. {opt}
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -2414,6 +3901,146 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           </div>
                         )}
 
+                      {item.exerciseType === "cambridge_listening" &&
+                        item.payload &&
+                        "questions" in item.payload && (
+                          <div className="border border-primary/30 rounded bg-secondary/20 p-3 flex flex-col gap-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-primary">
+                              <span>{(item.payload as CambridgeListeningPayload).partLabel || "Listening"}</span>
+                              <span>·</span>
+                              <span>Fuente: {(item.payload as CambridgeListeningPayload).audioSource}</span>
+                              {(item.payload as CambridgeListeningPayload).youtubeVideoId && (
+                                <span>· YouTube ID: {(item.payload as CambridgeListeningPayload).youtubeVideoId}</span>
+                              )}
+                              <span>· {(item.payload as CambridgeListeningPayload).questions.length} preguntas</span>
+                            </div>
+                            {(item.payload as CambridgeListeningPayload).transcript && (
+                              <p className="text-[11px] text-muted-foreground italic line-clamp-2">
+                                Guion: {(item.payload as CambridgeListeningPayload).transcript}
+                              </p>
+                            )}
+                            <div className="flex flex-col gap-1.5">
+                              {(item.payload as CambridgeListeningPayload).questions.map((q, qIdx) => (
+                                <div key={q.id || qIdx} className="rounded border border-border bg-card p-2">
+                                  <p className="font-medium">
+                                    {qIdx + 1}. {q.prompt}
+                                  </p>
+                                  {q.options && q.options.length > 0 && (
+                                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                                      Correcta:{" "}
+                                      <strong className="text-primary">
+                                        {String.fromCharCode(65 + (q.correctAnswerIndex ?? 0))}.{" "}
+                                        {q.options[q.correctAnswerIndex ?? 0]}
+                                      </strong>
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                      {item.exerciseType === "cambridge_writing" &&
+                        item.payload &&
+                        "stimulusBody" in item.payload && (
+                          <div className="border border-primary/30 rounded bg-secondary/20 p-3 flex flex-col gap-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-primary">
+                              <span>{(item.payload as CambridgeWritingPayload).partLabel || "Writing"}</span>
+                              <span>·</span>
+                              <span className="uppercase">{(item.payload as CambridgeWritingPayload).taskKind}</span>
+                              <span>·</span>
+                              <span>
+                                {(item.payload as CambridgeWritingPayload).minWords}–
+                                {(item.payload as CambridgeWritingPayload).maxWords} palabras
+                              </span>
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={(item.payload as CambridgeWritingPayload).stimulusBody}
+                              onChange={(e) =>
+                                setPreviewItems((prev) =>
+                                  prev.map((p) =>
+                                    p.localId === item.localId && p.payload && "stimulusBody" in p.payload
+                                      ? {
+                                          ...p,
+                                          payload: { ...p.payload, stimulusBody: e.target.value },
+                                        }
+                                      : p,
+                                  ),
+                                )
+                              }
+                              className="input-field text-xs py-1.5"
+                              aria-label={`Cambridge writing stimulus ${idx + 1}`}
+                            />
+                            {(item.payload as CambridgeWritingPayload).checklist?.length > 0 && (
+                              <ul className="list-disc pl-4 text-[11px] text-muted-foreground">
+                                {(item.payload as CambridgeWritingPayload).checklist.map((pt, cIdx) => (
+                                  <li key={cIdx}>{pt}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+
+                      {item.exerciseType === "cambridge_speaking" &&
+                        item.payload &&
+                        "speakingMode" in item.payload && (
+                          <div className="border border-primary/30 rounded bg-secondary/20 p-3 flex flex-col gap-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-primary">
+                              <span>{(item.payload as CambridgeSpeakingPayload).partLabel || "Speaking"}</span>
+                              <span>·</span>
+                              <span>
+                                {(item.payload as CambridgeSpeakingPayload).speakingMode === "photo_discussion"
+                                  ? "Foto + Conversación en vivo"
+                                  : `Respuestas guiadas (${(item.payload as CambridgeSpeakingPayload).turns?.length ?? 0} turnos)`}
+                              </span>
+                            </div>
+                            {(item.payload as CambridgeSpeakingPayload).speakingMode === "photo_discussion" ? (
+                              <>
+                                {(item.payload as CambridgeSpeakingPayload).visualAnalysis && (
+                                  <textarea
+                                    rows={2}
+                                    value={(item.payload as CambridgeSpeakingPayload).visualAnalysis}
+                                    onChange={(e) =>
+                                      setPreviewItems((prev) =>
+                                        prev.map((p) =>
+                                          p.localId === item.localId && p.payload && "speakingMode" in p.payload
+                                            ? {
+                                                ...p,
+                                                payload: { ...p.payload, visualAnalysis: e.target.value },
+                                              }
+                                            : p,
+                                        ),
+                                      )
+                                    }
+                                    className="input-field text-xs py-1.5"
+                                    aria-label={`Cambridge speaking visual analysis ${idx + 1}`}
+                                  />
+                                )}
+                                {(item.payload as CambridgeSpeakingPayload).rememberTips?.length ? (
+                                  <p className="text-[11px] text-muted-foreground">
+                                    <strong>Remember:</strong>{" "}
+                                    {(item.payload as CambridgeSpeakingPayload).rememberTips?.join(" · ")}
+                                  </p>
+                                ) : null}
+                              </>
+                            ) : (
+                              <div className="flex flex-col gap-1">
+                                {(item.payload as CambridgeSpeakingPayload).turns?.map((t, tIdx) => (
+                                  <div key={t.id || tIdx} className="rounded border border-border bg-card p-2">
+                                    <p className="font-medium">
+                                      {tIdx + 1}. “{t.question}”
+                                    </p>
+                                    <p className="text-[11px] text-primary mt-0.5">
+                                      ✓ {t.options[t.correctIndex] ?? ""}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                       <input
                         type="text"
                         value={item.explanation}
@@ -2463,6 +4090,10 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           { id: "word_scramble", label: "Ordenar oración" },
                           { id: "flashcard", label: "Flashcard" },
                           { id: "pronunciation", label: "Pronunciación" },
+                          { id: "cambridge_reading", label: "Cambridge Reading" },
+                          { id: "cambridge_listening", label: "Cambridge Listening" },
+                          { id: "cambridge_speaking", label: "Cambridge Speaking" },
+                          { id: "cambridge_writing", label: "Cambridge Writing" },
                         ] as const
                       ).map((fmt) => (
                         <button
@@ -2504,6 +4135,14 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           ? "e.g. Flashcard: Vocabulary item"
                           : exerciseForm.exerciseType === "pronunciation"
                           ? "e.g. Escuchá y pronunciá esta frase en voz alta"
+                          : exerciseForm.exerciseType === "cambridge_reading"
+                          ? "e.g. Read the message and choose the correct answer."
+                          : exerciseForm.exerciseType === "cambridge_listening"
+                          ? "e.g. Listen to the conversation and answer questions 1–3."
+                          : exerciseForm.exerciseType === "cambridge_writing"
+                          ? "e.g. Read the email from your friend and write your reply."
+                          : exerciseForm.exerciseType === "cambridge_speaking"
+                          ? "e.g. Describe the photograph and answer the examiner's questions."
                           : "e.g. She told me that she ______ the report earlier."
                       }
                       className="input-field text-sm"
@@ -2815,8 +4454,567 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                         </label>
                       </div>
                     </div>
+                  ) : exerciseForm.exerciseType === "cambridge_listening" ? (
+                    <div className="flex flex-col gap-3">
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Parte del examen
+                        <input
+                          type="text"
+                          value={exerciseForm.clPartLabel}
+                          onChange={(e) =>
+                            setExerciseForm({ ...exerciseForm, clPartLabel: e.target.value })
+                          }
+                          placeholder="Listening Part 1"
+                          className="input-field text-xs"
+                        />
+                      </label>
+                      <TeacherAudioSourcePicker
+                        compact
+                        value={exerciseForm.clAudioDraft}
+                        onChange={(next) => setExerciseForm({ ...exerciseForm, clAudioDraft: next })}
+                      />
+                      <div className="flex flex-col gap-2 border border-border rounded p-3 bg-secondary/15">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold">
+                            Preguntas del Listening ({exerciseForm.clQuestions.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExerciseForm({
+                                ...exerciseForm,
+                                clQuestions: [
+                                  ...exerciseForm.clQuestions,
+                                  {
+                                    id: `q_${exerciseForm.clQuestions.length + 1}`,
+                                    prompt: "",
+                                    options: ["", "", ""],
+                                    correctAnswerIndex: 0,
+                                    explanation: "",
+                                  },
+                                ],
+                              })
+                            }
+                            className="button-secondary py-1 px-2.5 text-[11px]"
+                          >
+                            + Agregar pregunta
+                          </button>
+                        </div>
+                        {exerciseForm.clQuestions.map((q, qIdx) => (
+                          <div key={q.id || qIdx} className="border border-border rounded bg-card p-2.5 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono text-primary font-semibold">
+                                Pregunta #{qIdx + 1}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={exerciseForm.clQuestions.length <= 1}
+                                onClick={() =>
+                                  setExerciseForm({
+                                    ...exerciseForm,
+                                    clQuestions: exerciseForm.clQuestions.filter((_, i) => i !== qIdx),
+                                  })
+                                }
+                                className="text-[11px] text-destructive disabled:opacity-30"
+                              >
+                                Quitar
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={q.prompt}
+                              onChange={(e) => {
+                                const next = [...exerciseForm.clQuestions]
+                                next[qIdx] = { ...next[qIdx], prompt: e.target.value }
+                                setExerciseForm({ ...exerciseForm, clQuestions: next })
+                              }}
+                              placeholder="Pregunta de comprensión..."
+                              className="input-field text-xs py-1 min-h-8"
+                            />
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                              {[0, 1, 2].map((oIdx) => (
+                                <div key={oIdx} className="flex items-center gap-1">
+                                  <input
+                                    type="radio"
+                                    name={`cl_correct_${qIdx}`}
+                                    checked={(q.correctAnswerIndex ?? 0) === oIdx}
+                                    onChange={() => {
+                                      const next = [...exerciseForm.clQuestions]
+                                      next[qIdx] = { ...next[qIdx], correctAnswerIndex: oIdx }
+                                      setExerciseForm({ ...exerciseForm, clQuestions: next })
+                                    }}
+                                    className="accent-primary"
+                                    title="Marcar correcta"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={q.options?.[oIdx] ?? ""}
+                                    onChange={(e) => {
+                                      const next = [...exerciseForm.clQuestions]
+                                      const opts = [...(next[qIdx].options ?? ["", "", ""])]
+                                      opts[oIdx] = e.target.value
+                                      next[qIdx] = { ...next[qIdx], options: opts }
+                                      setExerciseForm({ ...exerciseForm, clQuestions: next })
+                                    }}
+                                    placeholder={`Opción ${String.fromCharCode(65 + oIdx)}`}
+                                    className="input-field text-[11px] py-1 min-h-8 flex-1"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : exerciseForm.exerciseType === "cambridge_writing" ? (
+                    <div className="flex flex-col gap-3 border border-primary/30 rounded p-3 bg-primary/5">
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Parte del examen
+                          <input
+                            type="text"
+                            value={exerciseForm.cwPartLabel}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwPartLabel: e.target.value })
+                            }
+                            placeholder="Writing Part 1"
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Tipo de texto
+                          <select
+                            value={exerciseForm.cwTaskKind}
+                            onChange={(e) =>
+                              setExerciseForm({
+                                ...exerciseForm,
+                                cwTaskKind: e.target.value as CambridgeWritingPayload["taskKind"],
+                              })
+                            }
+                            className="input-field text-xs"
+                          >
+                            <option value="email">Email / Carta</option>
+                            <option value="story">Story (Historia)</option>
+                            <option value="article">Article (Artículo)</option>
+                            <option value="essay">Essay (Ensayo)</option>
+                            <option value="review">Review (Reseña)</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs">
+                          Título / Asunto del estímulo
+                          <input
+                            type="text"
+                            value={exerciseForm.cwStimulusTitle}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwStimulusTitle: e.target.value })
+                            }
+                            placeholder="Email from Alex"
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs">
+                          Remitente (opcional)
+                          <input
+                            type="text"
+                            value={exerciseForm.cwStimulusSender}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwStimulusSender: e.target.value })
+                            }
+                            placeholder="Alex"
+                            className="input-field text-xs"
+                          />
+                        </label>
+                      </div>
+                      <label className="flex flex-col gap-1 text-xs font-medium">
+                        Estímulo / Consigna completa en inglés
+                        <textarea
+                          rows={4}
+                          required
+                          value={exerciseForm.cwStimulusBody}
+                          onChange={(e) =>
+                            setExerciseForm({ ...exerciseForm, cwStimulusBody: e.target.value })
+                          }
+                          placeholder="Write an email to your friend..."
+                          className="input-field text-xs"
+                        />
+                      </label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs">
+                          Anotaciones al margen (una por línea)
+                          <textarea
+                            rows={3}
+                            value={exerciseForm.cwAnnotationsText}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwAnnotationsText: e.target.value })
+                            }
+                            placeholder={"Say why you can't go\nSuggest another day"}
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs">
+                          Checklist del alumno en español (una por línea)
+                          <textarea
+                            rows={3}
+                            value={exerciseForm.cwChecklistText}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwChecklistText: e.target.value })
+                            }
+                            placeholder={"Saludar cordialmente\nExplicar el motivo\nProponer otro día"}
+                            className="input-field text-xs"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs">
+                          Mínimo palabras
+                          <input
+                            type="number"
+                            min={20}
+                            value={exerciseForm.cwMinWords}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwMinWords: Number(e.target.value) })
+                            }
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs">
+                          Máximo palabras
+                          <input
+                            type="number"
+                            min={30}
+                            value={exerciseForm.cwMaxWords}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, cwMaxWords: Number(e.target.value) })
+                            }
+                            className="input-field text-xs"
+                          />
+                        </label>
+                      </div>
+                      <label className="flex flex-col gap-1 text-xs">
+                        Respuesta modelo de referencia (opcional)
+                        <textarea
+                          rows={3}
+                          value={exerciseForm.cwModelAnswer}
+                          onChange={(e) =>
+                            setExerciseForm({ ...exerciseForm, cwModelAnswer: e.target.value })
+                          }
+                          placeholder="Hi Alex, Thanks for your email..."
+                          className="input-field text-xs"
+                        />
+                      </label>
+                    </div>
+                  ) : exerciseForm.exerciseType === "cambridge_speaking" ? (
+                    <div className="flex flex-col gap-3 border border-primary/30 rounded p-3 bg-primary/5">
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Parte del examen
+                          <input
+                            type="text"
+                            value={exerciseForm.csPartLabel}
+                            onChange={(e) =>
+                              setExerciseForm({ ...exerciseForm, csPartLabel: e.target.value })
+                            }
+                            placeholder="Speaking Part 1 / Part 2"
+                            className="input-field text-xs"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs font-medium">
+                          Modalidad de Speaking
+                          <select
+                            value={exerciseForm.csSpeakingMode}
+                            onChange={(e) =>
+                              setExerciseForm({
+                                ...exerciseForm,
+                                csSpeakingMode: e.target.value as "guided_choices" | "photo_discussion",
+                              })
+                            }
+                            className="input-field text-xs"
+                          >
+                            <option value="guided_choices">Part 1 · Respuesta guiada por voz</option>
+                            <option value="photo_discussion">Part 2 · Foto + IA Live</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      {exerciseForm.csSpeakingMode === "photo_discussion" ? (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border rounded p-2.5">
+                            <span className="text-xs text-muted-foreground truncate max-w-xs">
+                              {exerciseForm.csImageUrl
+                                ? `Imagen cargada: ${exerciseForm.csImageUrl}`
+                                : "Subí la fotografía para la discusión con la IA"}
+                            </span>
+                            <label className="button-secondary py-1 px-3 text-xs cursor-pointer">
+                              {uploadingSpeakingPhoto ? "Subiendo…" : "Subir fotografía"}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingSpeakingPhoto}
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0]
+                                  if (f) {
+                                    void uploadPersistentPhotoAsset(f).then((url) => {
+                                      if (url) setExerciseForm({ ...exerciseForm, csImageUrl: url })
+                                    })
+                                    e.target.value = ""
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                          <label className="flex flex-col gap-1 text-xs font-medium">
+                            Análisis visual de la foto (lo que la IA sabe de la escena)
+                            <textarea
+                              rows={3}
+                              value={exerciseForm.csVisualAnalysis}
+                              onChange={(e) =>
+                                setExerciseForm({ ...exerciseForm, csVisualAnalysis: e.target.value })
+                              }
+                              placeholder="Three students sitting at a library table..."
+                              className="input-field text-xs"
+                            />
+                          </label>
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="flex flex-col gap-1 text-xs">
+                              Remember tips (uno por línea)
+                              <textarea
+                                rows={3}
+                                value={exerciseForm.csRememberTipsText}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, csRememberTipsText: e.target.value })
+                                }
+                                placeholder={"Use there is/are\nUse present continuous"}
+                                className="input-field text-xs"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs">
+                              Starter phrases (uno por línea)
+                              <textarea
+                                rows={3}
+                                value={exerciseForm.csStarterPhrasesText}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, csStarterPhrasesText: e.target.value })
+                                }
+                                placeholder={"In the middle of the photo...\nBehind the students..."}
+                                className="input-field text-xs"
+                              />
+                            </label>
+                          </div>
+                          <label className="flex flex-col gap-1 text-xs">
+                            Preguntas guía del examinador (una por línea)
+                            <textarea
+                              rows={2}
+                              value={exerciseForm.csFollowUpText}
+                              onChange={(e) =>
+                                setExerciseForm({ ...exerciseForm, csFollowUpText: e.target.value })
+                              }
+                              className="input-field text-xs"
+                            />
+                          </label>
+                        </>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold">
+                              Turnos de diálogo ({exerciseForm.csTurns.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExerciseForm({
+                                  ...exerciseForm,
+                                  csTurns: [
+                                    ...exerciseForm.csTurns,
+                                    {
+                                      id: `turn_${exerciseForm.csTurns.length + 1}`,
+                                      question: "",
+                                      options: ["", "", ""],
+                                      correctIndex: 0,
+                                      explanation: "",
+                                    },
+                                  ],
+                                })
+                              }
+                              className="button-secondary py-1 px-2.5 text-[11px]"
+                            >
+                              + Agregar turno
+                            </button>
+                          </div>
+                          {exerciseForm.csTurns.map((t, tIdx) => (
+                            <div key={t.id || tIdx} className="border border-border rounded bg-card p-2.5 flex flex-col gap-2">
+                              <input
+                                type="text"
+                                value={t.question}
+                                onChange={(e) => {
+                                  const next = [...exerciseForm.csTurns]
+                                  next[tIdx] = { ...next[tIdx], question: e.target.value }
+                                  setExerciseForm({ ...exerciseForm, csTurns: next })
+                                }}
+                                placeholder={`Pregunta #${tIdx + 1} del examinador...`}
+                                className="input-field text-xs py-1 min-h-8"
+                              />
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                                {[0, 1, 2].map((oIdx) => (
+                                  <div key={oIdx} className="flex items-center gap-1">
+                                    <input
+                                      type="radio"
+                                      name={`cs_correct_${tIdx}`}
+                                      checked={t.correctIndex === oIdx}
+                                      onChange={() => {
+                                        const next = [...exerciseForm.csTurns]
+                                        next[tIdx] = { ...next[tIdx], correctIndex: oIdx }
+                                        setExerciseForm({ ...exerciseForm, csTurns: next })
+                                      }}
+                                      className="accent-primary"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={t.options[oIdx] ?? ""}
+                                      onChange={(e) => {
+                                        const next = [...exerciseForm.csTurns]
+                                        const opts = [...next[tIdx].options]
+                                        opts[oIdx] = e.target.value
+                                        next[tIdx] = { ...next[tIdx], options: opts }
+                                        setExerciseForm({ ...exerciseForm, csTurns: next })
+                                      }}
+                                      placeholder={`Respuesta ${String.fromCharCode(65 + oIdx)}`}
+                                      className="input-field text-[11px] py-1 min-h-8 flex-1"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <>
+                      {exerciseForm.exerciseType === "cambridge_reading" && (
+                        <div className="flex flex-col gap-3 border border-primary/30 rounded p-3 bg-primary/5">
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="flex flex-col gap-1 text-xs font-medium">
+                              Parte del examen
+                              <input
+                                type="text"
+                                value={exerciseForm.crPartLabel}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, crPartLabel: e.target.value })
+                                }
+                                placeholder="e.g. Reading Part 1"
+                                className="input-field text-xs"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs font-medium">
+                              Formato visual del texto
+                              <select
+                                value={exerciseForm.crArtifactType}
+                                onChange={(e) =>
+                                  setExerciseForm({
+                                    ...exerciseForm,
+                                    crArtifactType: e.target.value as CambridgeReadingArtifactType,
+                                  })
+                                }
+                                className="input-field text-xs"
+                              >
+                                <option value="phone_sms">Teléfono / SMS</option>
+                                <option value="email">Email (New Message)</option>
+                                <option value="sign_notice">Cartel / Aviso público</option>
+                                <option value="ad_blurb">Folleto / Reseña</option>
+                                <option value="passage">Pasaje / Lectura</option>
+                              </select>
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            <label className="flex flex-col gap-1 text-xs">
+                              From / Emisor
+                              <input
+                                type="text"
+                                value={exerciseForm.crSender}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, crSender: e.target.value })
+                                }
+                                placeholder="Mrs Hoskins / Mum"
+                                className="input-field text-xs"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs">
+                              To / Destinatario
+                              <input
+                                type="text"
+                                value={exerciseForm.crRecipient}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, crRecipient: e.target.value })
+                                }
+                                placeholder="All students / Anton"
+                                className="input-field text-xs"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs col-span-2 sm:col-span-1">
+                              Título / Asunto
+                              <input
+                                type="text"
+                                value={exerciseForm.crSubject || exerciseForm.crArtifactTitle}
+                                onChange={(e) =>
+                                  setExerciseForm({
+                                    ...exerciseForm,
+                                    crSubject: e.target.value,
+                                    crArtifactTitle: e.target.value,
+                                  })
+                                }
+                                placeholder="BIKES FOR HIRE"
+                                className="input-field text-xs"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="flex flex-col gap-1 text-xs font-medium">
+                            Texto del artefacto (SMS, Email, Cartel o Lectura)
+                            <textarea
+                              rows={4}
+                              required
+                              value={exerciseForm.crBody}
+                              onChange={(e) =>
+                                setExerciseForm({ ...exerciseForm, crBody: e.target.value })
+                              }
+                              placeholder="Escribí aquí el contenido exacto del mensaje, cartel o texto..."
+                              className="input-field text-xs"
+                            />
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="flex flex-col gap-1 text-xs">
+                              Encabezado sobre opciones (opcional)
+                              <input
+                                type="text"
+                                value={exerciseForm.crQuestionStem}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, crQuestionStem: e.target.value })
+                                }
+                                placeholder="e.g. This film is"
+                                className="input-field text-xs"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs">
+                              Nota al pie / Precio (opcional)
+                              <input
+                                type="text"
+                                value={exerciseForm.crFooterNote}
+                                onChange={(e) =>
+                                  setExerciseForm({ ...exerciseForm, crFooterNote: e.target.value })
+                                }
+                                placeholder="e.g. Only €20 per day"
+                                className="input-field text-xs"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-2 gap-3">
                         <label className="flex flex-col gap-1 text-xs font-medium">
                           Target Vocabulary Word
@@ -3016,6 +5214,10 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                               const ws = exType === "word_scramble" ? (ex.payload as WordScramblePayload | null) : null
                               const fc = exType === "flashcard" ? (ex.payload as FlashcardPayload | null) : null
                               const pr = exType === "pronunciation" ? (ex.payload as PronunciationPayload | null) : null
+                              const cr = exType === "cambridge_reading" ? (ex.payload as CambridgeReadingPayload | null) : null
+                              const cl = exType === "cambridge_listening" ? (ex.payload as CambridgeListeningPayload | null) : null
+                              const cw = exType === "cambridge_writing" ? (ex.payload as CambridgeWritingPayload | null) : null
+                              const cs = exType === "cambridge_speaking" ? (ex.payload as CambridgeSpeakingPayload | null) : null
                               setExerciseForm({
                                 exerciseType: exType,
                                 prompt: ex.prompt,
@@ -3053,6 +5255,81 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                                 prTargetPhrase: pr?.targetPhrase ?? ex.expectedAnswer ?? "",
                                 prFocusSound: pr?.focusSound ?? "",
                                 prSlowTipsEs: pr?.slowTipsEs ?? ex.hint ?? "",
+                                crPartLabel: cr?.partLabel ?? "Reading Part 1",
+                                crArtifactType: cr?.artifactType ?? "phone_sms",
+                                crArtifactTitle: cr?.artifactTitle ?? "",
+                                crSender: cr?.sender ?? "",
+                                crRecipient: cr?.recipient ?? "",
+                                crSubject: cr?.subject ?? "",
+                                crBody: cr?.body ?? "",
+                                crFooterNote: cr?.footerNote ?? "",
+                                crQuestionStem: cr?.questionStem ?? "",
+                                clPartLabel: cl?.partLabel ?? "Listening Part 1",
+                                clAudioDraft: {
+                                  audioSource: cl?.audioSource ?? "upload",
+                                  audioUrl: cl?.audioUrl ?? "",
+                                  youtubeUrl: cl?.youtubeUrl ?? "",
+                                  youtubeVideoId: cl?.youtubeVideoId ?? "",
+                                  startSec: cl?.startSec,
+                                  endSec: cl?.endSec,
+                                  maxPlays: cl?.maxPlays ?? 2,
+                                  transcript: cl?.transcript ?? "",
+                                },
+                                clQuestions:
+                                  cl?.questions && cl.questions.length > 0
+                                    ? cl.questions.map((q, idx) => ({
+                                        ...q,
+                                        id: q.id || `q_${idx + 1}`,
+                                        options: q.options ?? ["", "", ""],
+                                      }))
+                                    : [
+                                        {
+                                          id: "q_1",
+                                          prompt: "",
+                                          options: ["", "", ""],
+                                          correctAnswerIndex: 0,
+                                          explanation: "",
+                                        },
+                                      ],
+                                cwPartLabel: cw?.partLabel ?? "Writing Part 1",
+                                cwTaskKind: cw?.taskKind ?? "email",
+                                cwStimulusTitle: cw?.stimulusTitle ?? "",
+                                cwStimulusSender: cw?.stimulusSender ?? "",
+                                cwStimulusBody: cw?.stimulusBody ?? "",
+                                cwAnnotationsText: Array.isArray(cw?.annotations)
+                                  ? cw.annotations.join("\n")
+                                  : "",
+                                cwChecklistText: Array.isArray(cw?.checklist)
+                                  ? cw.checklist.join("\n")
+                                  : "",
+                                cwMinWords: cw?.minWords ?? 80,
+                                cwMaxWords: cw?.maxWords ?? 120,
+                                cwModelAnswer: cw?.modelAnswer ?? "",
+                                csPartLabel: cs?.partLabel ?? "Speaking Part 1",
+                                csSpeakingMode: cs?.speakingMode ?? "guided_choices",
+                                csImageUrl: cs?.imageUrl ?? "",
+                                csVisualAnalysis: cs?.visualAnalysis ?? "",
+                                csRememberTipsText: Array.isArray(cs?.rememberTips)
+                                  ? cs.rememberTips.join("\n")
+                                  : "",
+                                csStarterPhrasesText: Array.isArray(cs?.starterPhrases)
+                                  ? cs.starterPhrases.join("\n")
+                                  : "",
+                                csFollowUpText: Array.isArray(cs?.followUpQuestions)
+                                  ? cs.followUpQuestions.join("\n")
+                                  : "",
+                                csTurns:
+                                  cs?.turns && cs.turns.length > 0
+                                    ? cs.turns.map((t, idx) => ({ ...t, id: t.id || `turn_${idx + 1}` }))
+                                    : [
+                                        {
+                                          id: "turn_1",
+                                          question: "",
+                                          options: ["", "", ""],
+                                          correctIndex: 0,
+                                          explanation: "",
+                                        },
+                                      ],
                               })
                             }}
                             className="icon-button size-8"
@@ -3172,6 +5449,136 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                             </span>
                           )}
                         </div>
+                      ) : exType === "cambridge_reading" && ex.payload && "body" in ex.payload ? (
+                        <div className="flex flex-col gap-2.5">
+                          <div className="rounded border border-primary/25 bg-primary/5 p-3 text-xs flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase text-primary">
+                              <span>{(ex.payload as CambridgeReadingPayload).partLabel || "Reading"}</span>
+                              <span>·</span>
+                              <span>{(ex.payload as CambridgeReadingPayload).artifactType}</span>
+                              {(ex.payload as CambridgeReadingPayload).sender && (
+                                <>
+                                  <span>·</span>
+                                  <span>From: {(ex.payload as CambridgeReadingPayload).sender}</span>
+                                </>
+                              )}
+                              {(ex.payload as CambridgeReadingPayload).subject && (
+                                <>
+                                  <span>·</span>
+                                  <span>{(ex.payload as CambridgeReadingPayload).subject}</span>
+                                </>
+                              )}
+                            </div>
+                            <p className="text-foreground whitespace-pre-line leading-relaxed">
+                              {(ex.payload as CambridgeReadingPayload).body}
+                            </p>
+                            {(ex.payload as CambridgeReadingPayload).questionStem && (
+                              <p className="font-semibold text-primary pt-1">
+                                {(ex.payload as CambridgeReadingPayload).questionStem}
+                              </p>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                            {ex.options.map((opt, optIdx) => (
+                              <div
+                                key={optIdx}
+                                className={`p-2 text-xs border rounded flex items-center justify-between gap-2 ${
+                                  optIdx === ex.correctAnswerIndex
+                                    ? "border-primary bg-primary/10 text-primary font-semibold"
+                                    : "border-border bg-secondary/40 text-muted-foreground"
+                                }`}
+                              >
+                                <span>{String.fromCharCode(65 + optIdx)}. {opt}</span>
+                                {optIdx === ex.correctAnswerIndex && <Check size={13} className="shrink-0" />}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : exType === "cambridge_listening" && ex.payload && "questions" in ex.payload ? (
+                        <div className="rounded border border-primary/25 bg-primary/5 p-3 text-xs flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase text-primary">
+                            <span>{(ex.payload as CambridgeListeningPayload).partLabel || "Listening"}</span>
+                            <span>·</span>
+                            <span>Fuente: {(ex.payload as CambridgeListeningPayload).audioSource}</span>
+                            {(ex.payload as CambridgeListeningPayload).youtubeVideoId && (
+                              <span>· YT: {(ex.payload as CambridgeListeningPayload).youtubeVideoId}</span>
+                            )}
+                            <span>· {(ex.payload as CambridgeListeningPayload).questions.length} preguntas</span>
+                          </div>
+                          {(ex.payload as CambridgeListeningPayload).audioUrl && (
+                            <audio
+                              controls
+                              src={(ex.payload as CambridgeListeningPayload).audioUrl}
+                              className="w-full h-8"
+                            />
+                          )}
+                          <div className="flex flex-col gap-1">
+                            {(ex.payload as CambridgeListeningPayload).questions.map((q, qIdx) => (
+                              <div key={q.id || qIdx} className="text-muted-foreground">
+                                <strong className="text-foreground">{qIdx + 1}. {q.prompt}</strong>{" "}
+                                {q.options?.[q.correctAnswerIndex ?? 0] && (
+                                  <span className="text-primary font-medium">
+                                    → {q.options[q.correctAnswerIndex ?? 0]}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : exType === "cambridge_writing" && ex.payload && "stimulusBody" in ex.payload ? (
+                        <div className="rounded border border-primary/25 bg-primary/5 p-3 text-xs flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase text-primary">
+                            <span>{(ex.payload as CambridgeWritingPayload).partLabel || "Writing"}</span>
+                            <span>·</span>
+                            <span>{(ex.payload as CambridgeWritingPayload).taskKind}</span>
+                            <span>·</span>
+                            <span>
+                              {(ex.payload as CambridgeWritingPayload).minWords}–
+                              {(ex.payload as CambridgeWritingPayload).maxWords} palabras
+                            </span>
+                          </div>
+                          <p className="text-foreground whitespace-pre-line leading-relaxed">
+                            {(ex.payload as CambridgeWritingPayload).stimulusBody}
+                          </p>
+                          {(ex.payload as CambridgeWritingPayload).checklist?.length > 0 && (
+                            <ul className="list-disc pl-4 text-muted-foreground">
+                              {(ex.payload as CambridgeWritingPayload).checklist.map((c, cIdx) => (
+                                <li key={cIdx}>{c}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ) : exType === "cambridge_speaking" && ex.payload && "speakingMode" in ex.payload ? (
+                        <div className="rounded border border-primary/25 bg-primary/5 p-3 text-xs flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase text-primary">
+                            <span>{(ex.payload as CambridgeSpeakingPayload).partLabel || "Speaking"}</span>
+                            <span>·</span>
+                            <span>
+                              {(ex.payload as CambridgeSpeakingPayload).speakingMode === "photo_discussion"
+                                ? "Part 2 · Foto + IA Live"
+                                : `Part 1 · ${(ex.payload as CambridgeSpeakingPayload).turns?.length ?? 0} turnos guiados`}
+                            </span>
+                          </div>
+                          {(ex.payload as CambridgeSpeakingPayload).imageUrl && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={(ex.payload as CambridgeSpeakingPayload).imageUrl}
+                              alt="Speaking photograph"
+                              className="w-40 h-28 object-cover rounded border border-border"
+                            />
+                          )}
+                          {(ex.payload as CambridgeSpeakingPayload).visualAnalysis && (
+                            <p className="text-foreground leading-relaxed">
+                              {(ex.payload as CambridgeSpeakingPayload).visualAnalysis}
+                            </p>
+                          )}
+                          {(ex.payload as CambridgeSpeakingPayload).turns?.map((t, tIdx) => (
+                            <div key={t.id || tIdx} className="text-muted-foreground">
+                              <strong className="text-foreground">{tIdx + 1}. {t.question}</strong>{" "}
+                              <span className="text-primary font-medium">→ {t.options[t.correctIndex]}</span>
+                            </div>
+                          ))}
+                        </div>
                       ) : (
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {ex.options.map((opt, optIdx) => (
@@ -3202,6 +5609,21 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             )}
           </div>
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 3B: PRIVATE EXAM BUILDER */}
+      {/* ========================================================================= */}
+      {activeTab === "exams" && (
+        <TeacherExamBuilder
+          topics={topics.map((t) => ({ slug: t.slug, level: t.level, title: t.title }))}
+          students={students.map((s) => ({
+            userId: s.userId,
+            email: s.email,
+            name: s.name,
+            status: s.status,
+          }))}
+        />
       )}
 
       {/* ========================================================================= */}

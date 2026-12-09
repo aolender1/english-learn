@@ -9,6 +9,10 @@ export const ALL_EXERCISE_TYPES = [
   "match_pairs",
   "word_scramble",
   "pronunciation",
+  "cambridge_reading",
+  "cambridge_listening",
+  "cambridge_speaking",
+  "cambridge_writing",
 ] as const
 
 export type ExerciseType = (typeof ALL_EXERCISE_TYPES)[number]
@@ -48,11 +52,89 @@ export type PronunciationPayload = {
   slowTipsEs?: string
 }
 
+export type CambridgeReadingArtifactType =
+  | "phone_sms"
+  | "email"
+  | "sign_notice"
+  | "ad_blurb"
+  | "passage"
+
+export type CambridgeReadingPayload = {
+  partLabel?: string
+  artifactType: CambridgeReadingArtifactType
+  artifactTitle?: string
+  sender?: string
+  recipient?: string
+  subject?: string
+  body: string
+  footerNote?: string
+  questionStem?: string
+  sourceImageUrl?: string
+}
+
+export type CambridgeListeningQuestion = {
+  id: string
+  prompt: string
+  options?: string[]
+  correctAnswerIndex?: number
+  expectedAnswer?: string
+  explanation?: string
+}
+
+export type CambridgeListeningPayload = {
+  partLabel?: string
+  audioSource: "upload" | "recording" | "youtube"
+  audioUrl?: string
+  youtubeUrl?: string
+  youtubeVideoId?: string
+  startSec?: number
+  endSec?: number
+  maxPlays?: number
+  transcript?: string
+  questions: CambridgeListeningQuestion[]
+}
+
+export type CambridgeSpeakingTurn = {
+  id: string
+  question: string
+  options: string[]
+  correctIndex: number
+  explanation?: string
+}
+
+export type CambridgeSpeakingPayload = {
+  partLabel?: string
+  speakingMode: "guided_choices" | "photo_discussion"
+  imageUrl?: string
+  visualAnalysis?: string
+  rememberTips?: string[]
+  starterPhrases?: string[]
+  followUpQuestions?: string[]
+  turns?: CambridgeSpeakingTurn[]
+}
+
+export type CambridgeWritingPayload = {
+  partLabel?: string
+  taskKind: "email" | "story" | "article" | "essay" | "review"
+  stimulusTitle?: string
+  stimulusSender?: string
+  stimulusBody: string
+  annotations?: string[]
+  checklist: string[]
+  minWords: number
+  maxWords: number
+  modelAnswer?: string
+}
+
 export type ExercisePayload =
   | FlashcardPayload
   | MatchPairsPayload
   | WordScramblePayload
   | PronunciationPayload
+  | CambridgeReadingPayload
+  | CambridgeListeningPayload
+  | CambridgeSpeakingPayload
+  | CambridgeWritingPayload
 
 export const EXERCISE_TYPE_LABELS: Record<ExerciseType, { es: string; shortEs: string }> = {
   multiple_choice: { es: "Opción múltiple", shortEs: "OPCIÓN MÚLTIPLE" },
@@ -61,6 +143,10 @@ export const EXERCISE_TYPE_LABELS: Record<ExerciseType, { es: string; shortEs: s
   match_pairs: { es: "Conectar pares", shortEs: "CONECTAR" },
   word_scramble: { es: "Armar oración", shortEs: "ORDENAR" },
   pronunciation: { es: "Pronunciación", shortEs: "PRONUNCIACIÓN" },
+  cambridge_reading: { es: "Cambridge Trainer - Reading", shortEs: "CAMBRIDGE READING" },
+  cambridge_listening: { es: "Cambridge Trainer - Listening", shortEs: "CAMBRIDGE LISTENING" },
+  cambridge_speaking: { es: "Cambridge Trainer - Speaking", shortEs: "CAMBRIDGE SPEAKING" },
+  cambridge_writing: { es: "Cambridge Trainer - Writing", shortEs: "CAMBRIDGE WRITING" },
 }
 
 export function isValidExerciseType(value: unknown): value is ExerciseType {
@@ -72,7 +158,9 @@ export function isInteractiveZeroAiType(type: ExerciseType): boolean {
     type === "multiple_choice" ||
     type === "match_pairs" ||
     type === "word_scramble" ||
-    type === "flashcard"
+    type === "flashcard" ||
+    type === "cambridge_reading" ||
+    type === "cambridge_listening"
   )
 }
 
@@ -94,6 +182,34 @@ export function shuffleScrambleTokens(tokens: string[]): string[] {
     ;[next[0], next[next.length - 1]] = [next[next.length - 1], next[0]]
   }
   return next
+}
+
+export function extractYoutubeVideoId(input: string): string | null {
+  const trimmed = input.trim()
+  if (!trimmed) return null
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed
+  try {
+    const url = new URL(trimmed)
+    const host = url.hostname.replace(/^www\./, "").toLowerCase()
+    if (host === "youtu.be") {
+      const id = url.pathname.split("/").filter(Boolean)[0]
+      return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null
+    }
+    if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+      const v = url.searchParams.get("v")
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v
+      const segments = url.pathname.split("/").filter(Boolean)
+      const markerIdx = segments.findIndex((s) => s === "embed" || s === "shorts" || s === "live" || s === "v")
+      if (markerIdx >= 0 && segments[markerIdx + 1]) {
+        const candidate = segments[markerIdx + 1]
+        return /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null
+      }
+    }
+  } catch {
+    const regexMatch = trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/)
+    if (regexMatch?.[1]) return regexMatch[1]
+  }
+  return null
 }
 
 export function normalizeExercisePayload(
@@ -199,6 +315,275 @@ export function normalizeExercisePayload(
         (typeof obj.slowTipsEs === "string" && obj.slowTipsEs.trim()) ||
         fallback?.hint?.trim() ||
         undefined,
+    }
+  }
+
+  if (type === "cambridge_reading") {
+    const body =
+      (typeof obj.body === "string" ? obj.body.trim() : "") ||
+      fallback?.prompt?.trim() ||
+      ""
+    if (!body) return null
+    const rawArt = typeof obj.artifactType === "string" ? obj.artifactType.trim() : ""
+    const artifactType: CambridgeReadingArtifactType =
+      rawArt === "phone_sms" ||
+      rawArt === "email" ||
+      rawArt === "sign_notice" ||
+      rawArt === "ad_blurb" ||
+      rawArt === "passage"
+        ? rawArt
+        : "passage"
+
+    return {
+      partLabel:
+        typeof obj.partLabel === "string" && obj.partLabel.trim()
+          ? obj.partLabel.trim()
+          : "Cambridge Trainer · Reading",
+      artifactType,
+      artifactTitle:
+        typeof obj.artifactTitle === "string" && obj.artifactTitle.trim()
+          ? obj.artifactTitle.trim()
+          : undefined,
+      sender: typeof obj.sender === "string" && obj.sender.trim() ? obj.sender.trim() : undefined,
+      recipient:
+        typeof obj.recipient === "string" && obj.recipient.trim() ? obj.recipient.trim() : undefined,
+      subject: typeof obj.subject === "string" && obj.subject.trim() ? obj.subject.trim() : undefined,
+      body,
+      footerNote:
+        typeof obj.footerNote === "string" && obj.footerNote.trim() ? obj.footerNote.trim() : undefined,
+      questionStem:
+        typeof obj.questionStem === "string" && obj.questionStem.trim()
+          ? obj.questionStem.trim()
+          : undefined,
+      sourceImageUrl:
+        typeof obj.sourceImageUrl === "string" && obj.sourceImageUrl.trim()
+          ? obj.sourceImageUrl.trim()
+          : undefined,
+    }
+  }
+
+  if (type === "cambridge_listening") {
+    const audioSource =
+      obj.audioSource === "recording" || obj.audioSource === "youtube" || obj.audioSource === "upload"
+        ? obj.audioSource
+        : "upload"
+    const audioUrl = typeof obj.audioUrl === "string" && obj.audioUrl.trim() ? obj.audioUrl.trim() : undefined
+    const youtubeUrl =
+      typeof obj.youtubeUrl === "string" && obj.youtubeUrl.trim() ? obj.youtubeUrl.trim() : undefined
+    const explicitId =
+      typeof obj.youtubeVideoId === "string" && obj.youtubeVideoId.trim()
+        ? extractYoutubeVideoId(obj.youtubeVideoId)
+        : null
+    const youtubeVideoId = explicitId || (youtubeUrl ? extractYoutubeVideoId(youtubeUrl) : null) || undefined
+    const transcript =
+      typeof obj.transcript === "string" && obj.transcript.trim() ? obj.transcript.trim() : undefined
+
+    const rawQuestions = Array.isArray(obj.questions) ? obj.questions : []
+    const questions: CambridgeListeningQuestion[] = []
+    rawQuestions.forEach((q, idx) => {
+      if (!q || typeof q !== "object") return
+      const rec = q as Record<string, unknown>
+      const prompt = typeof rec.prompt === "string" ? rec.prompt.trim() : ""
+      if (!prompt) return
+      const options = Array.isArray(rec.options)
+        ? rec.options
+            .map((opt) => String(opt ?? "").replace(/^[A-D]\s*[).:-]\s+/i, "").trim())
+            .filter(Boolean)
+        : undefined
+      let correctAnswerIndex =
+        typeof rec.correctAnswerIndex === "number" && Number.isFinite(rec.correctAnswerIndex)
+          ? Math.max(0, Math.round(rec.correctAnswerIndex))
+          : 0
+      if (options && options.length > 0 && correctAnswerIndex >= options.length) {
+        correctAnswerIndex = 0
+      }
+      const expectedAnswer =
+        typeof rec.expectedAnswer === "string" && rec.expectedAnswer.trim()
+          ? rec.expectedAnswer.trim()
+          : options && options.length > 0
+          ? options[correctAnswerIndex]
+          : undefined
+      if ((!options || options.length < 2) && !expectedAnswer) return
+      questions.push({
+        id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `q_${idx + 1}`,
+        prompt,
+        options: options && options.length >= 2 ? options : undefined,
+        correctAnswerIndex: options && options.length >= 2 ? correctAnswerIndex : undefined,
+        expectedAnswer,
+        explanation:
+          typeof rec.explanation === "string" && rec.explanation.trim() ? rec.explanation.trim() : undefined,
+      })
+    })
+
+    if (questions.length === 0) return null
+    if (!audioUrl && !youtubeVideoId && !transcript) return null
+
+    const startSec =
+      typeof obj.startSec === "number" && Number.isFinite(obj.startSec) && obj.startSec >= 0
+        ? Math.round(obj.startSec)
+        : undefined
+    const endSec =
+      typeof obj.endSec === "number" &&
+      Number.isFinite(obj.endSec) &&
+      obj.endSec > (startSec ?? 0)
+        ? Math.round(obj.endSec)
+        : undefined
+    const maxPlays =
+      typeof obj.maxPlays === "number" && Number.isFinite(obj.maxPlays) && obj.maxPlays >= 0
+        ? Math.min(10, Math.round(obj.maxPlays))
+        : 2
+
+    return {
+      partLabel:
+        typeof obj.partLabel === "string" && obj.partLabel.trim()
+          ? obj.partLabel.trim()
+          : "Cambridge Trainer · Listening",
+      audioSource,
+      audioUrl,
+      youtubeUrl,
+      youtubeVideoId,
+      startSec,
+      endSec,
+      maxPlays,
+      transcript,
+      questions,
+    }
+  }
+
+  if (type === "cambridge_writing") {
+    const stimulusBody =
+      (typeof obj.stimulusBody === "string" ? obj.stimulusBody.trim() : "") ||
+      fallback?.prompt?.trim() ||
+      ""
+    if (!stimulusBody) return null
+    const rawKind = typeof obj.taskKind === "string" ? obj.taskKind.trim().toLowerCase() : ""
+    const taskKind: CambridgeWritingPayload["taskKind"] =
+      rawKind === "email" ||
+      rawKind === "story" ||
+      rawKind === "article" ||
+      rawKind === "essay" ||
+      rawKind === "review"
+        ? rawKind
+        : "email"
+
+    const annotations = Array.isArray(obj.annotations)
+      ? obj.annotations.map((a) => String(a ?? "").trim()).filter(Boolean).slice(0, 6)
+      : undefined
+    const rawChecklist = Array.isArray(obj.checklist)
+      ? obj.checklist.map((c) => String(c ?? "").trim()).filter(Boolean).slice(0, 8)
+      : []
+    const checklist =
+      rawChecklist.length > 0 ? rawChecklist : ["Responder todos los puntos de la consigna."]
+
+    const rawMin =
+      typeof obj.minWords === "number" && Number.isFinite(obj.minWords) ? Math.round(obj.minWords) : 80
+    const minWords = Math.min(500, Math.max(20, rawMin))
+    const rawMax =
+      typeof obj.maxWords === "number" && Number.isFinite(obj.maxWords)
+        ? Math.round(obj.maxWords)
+        : Math.max(minWords + 20, 120)
+    const maxWords = Math.min(1000, Math.max(minWords + 10, rawMax))
+
+    return {
+      partLabel:
+        typeof obj.partLabel === "string" && obj.partLabel.trim()
+          ? obj.partLabel.trim()
+          : "Cambridge Trainer · Writing",
+      taskKind,
+      stimulusTitle:
+        typeof obj.stimulusTitle === "string" && obj.stimulusTitle.trim()
+          ? obj.stimulusTitle.trim()
+          : undefined,
+      stimulusSender:
+        typeof obj.stimulusSender === "string" && obj.stimulusSender.trim()
+          ? obj.stimulusSender.trim()
+          : undefined,
+      stimulusBody,
+      annotations: annotations && annotations.length > 0 ? annotations : undefined,
+      checklist,
+      minWords,
+      maxWords,
+      modelAnswer:
+        (typeof obj.modelAnswer === "string" && obj.modelAnswer.trim()) ||
+        fallback?.expectedAnswer?.trim() ||
+        undefined,
+    }
+  }
+
+  if (type === "cambridge_speaking") {
+    const speakingMode: CambridgeSpeakingPayload["speakingMode"] =
+      obj.speakingMode === "photo_discussion" ? "photo_discussion" : "guided_choices"
+    const partLabel =
+      typeof obj.partLabel === "string" && obj.partLabel.trim()
+        ? obj.partLabel.trim()
+        : speakingMode === "photo_discussion"
+        ? "Speaking Part 2"
+        : "Speaking Part 1"
+
+    const imageUrl =
+      typeof obj.imageUrl === "string" && obj.imageUrl.trim() ? obj.imageUrl.trim() : undefined
+    const visualAnalysis =
+      typeof obj.visualAnalysis === "string" && obj.visualAnalysis.trim()
+        ? obj.visualAnalysis.trim()
+        : undefined
+    const rememberTips = Array.isArray(obj.rememberTips)
+      ? obj.rememberTips.map((t) => String(t ?? "").trim()).filter(Boolean).slice(0, 6)
+      : undefined
+    const starterPhrases = Array.isArray(obj.starterPhrases)
+      ? obj.starterPhrases.map((s) => String(s ?? "").trim()).filter(Boolean).slice(0, 8)
+      : undefined
+    const followUpQuestions = Array.isArray(obj.followUpQuestions)
+      ? obj.followUpQuestions.map((q) => String(q ?? "").trim()).filter(Boolean).slice(0, 6)
+      : undefined
+
+    const rawTurns = Array.isArray(obj.turns) ? obj.turns : []
+    const turns: CambridgeSpeakingTurn[] = []
+    rawTurns.forEach((t, idx) => {
+      if (!t || typeof t !== "object") return
+      const rec = t as Record<string, unknown>
+      const question = typeof rec.question === "string" ? rec.question.trim() : ""
+      const options = Array.isArray(rec.options)
+        ? rec.options.map((o) => String(o ?? "").trim()).filter(Boolean).slice(0, 4)
+        : []
+      if (!question || options.length < 2) return
+      const correctIndex =
+        typeof rec.correctIndex === "number" &&
+        rec.correctIndex >= 0 &&
+        rec.correctIndex < options.length
+          ? rec.correctIndex
+          : 0
+      turns.push({
+        id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `turn_${idx + 1}`,
+        question,
+        options,
+        correctIndex,
+        explanation:
+          typeof rec.explanation === "string" && rec.explanation.trim()
+            ? rec.explanation.trim()
+            : undefined,
+      })
+    })
+
+    if (speakingMode === "guided_choices" && turns.length === 0) return null
+    if (
+      speakingMode === "photo_discussion" &&
+      !visualAnalysis &&
+      !imageUrl &&
+      (!followUpQuestions || followUpQuestions.length === 0)
+    ) {
+      return null
+    }
+
+    return {
+      partLabel,
+      speakingMode,
+      imageUrl,
+      visualAnalysis,
+      rememberTips: rememberTips && rememberTips.length > 0 ? rememberTips : undefined,
+      starterPhrases: starterPhrases && starterPhrases.length > 0 ? starterPhrases : undefined,
+      followUpQuestions:
+        followUpQuestions && followUpQuestions.length > 0 ? followUpQuestions : undefined,
+      turns: turns.length > 0 ? turns : undefined,
     }
   }
 

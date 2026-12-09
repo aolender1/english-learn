@@ -8,6 +8,7 @@ export const userProfiles = pgTable("user_profiles", {
   role: text("role").notNull(),
   status: text("status").notNull().default("active"),
   onboardingComplete: boolean("onboarding_complete").notNull().default(false),
+  settings: jsonb("settings"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -100,7 +101,7 @@ export const exercises = pgTable("exercises", {
 }, (table) => [
   check(
     "exercises_exercise_type_check",
-    sql`${table.exerciseType} in ('multiple_choice', 'open_response', 'flashcard', 'match_pairs', 'word_scramble', 'pronunciation')`,
+    sql`${table.exerciseType} in ('multiple_choice', 'open_response', 'flashcard', 'match_pairs', 'word_scramble', 'pronunciation', 'cambridge_reading', 'cambridge_listening', 'cambridge_speaking', 'cambridge_writing')`,
   ),
   index("idx_exercises_topic_level").on(table.topicSlug, table.level),
   index("idx_exercises_word").on(table.word),
@@ -176,4 +177,77 @@ export const speakingSessions = pgTable("speaking_sessions", {
   check("speaking_sessions_status_check", sql`${table.status} in ('active', 'completed', 'abandoned')`),
   index("idx_speaking_sessions_user").on(table.userId, table.startedAt),
   index("idx_speaking_sessions_topic").on(table.topicSlug, table.level),
+])
+
+export const uploadedAssets = pgTable("uploaded_assets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  uploadedBy: uuid("uploaded_by").notNull(),
+  fileName: text("file_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  storageProvider: text("storage_provider").notNull().default("neon_db"),
+  url: text("url").notNull(),
+  dataBase64: text("data_base64"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("idx_uploaded_assets_uploader").on(table.uploadedBy, table.createdAt),
+])
+
+export const exams = pgTable("exams", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: text("code").notNull().unique(),
+  teacherUserId: uuid("teacher_user_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  teacherNotes: text("teacher_notes"),
+  blueprint: jsonb("blueprint").notNull().default(sql`'[]'::jsonb`),
+  questions: jsonb("questions").notNull().default(sql`'[]'::jsonb`),
+  totalPoints: integer("total_points").notNull().default(0),
+  durationMinutes: integer("duration_minutes").notNull().default(45),
+  opensAt: timestamp("opens_at", { withTimezone: true }),
+  closesAt: timestamp("closes_at", { withTimezone: true }),
+  passPercent: integer("pass_percent").notNull().default(60),
+  promotionPercent: integer("promotion_percent").notNull().default(80),
+  antiCheatConfig: jsonb("anti_cheat_config").notNull().default(sql`'{}'::jsonb`),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("exams_status_check", sql`${table.status} in ('draft', 'published', 'closed')`),
+  index("idx_exams_teacher").on(table.teacherUserId, table.createdAt),
+])
+
+export const examAssignments = pgTable("exam_assignments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  examId: uuid("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  studentUserId: uuid("student_user_id").notNull(),
+  assignedAt: timestamp("assigned_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique("exam_assignments_exam_student_key").on(table.examId, table.studentUserId),
+  index("idx_exam_assignments_student").on(table.studentUserId, table.assignedAt),
+])
+
+export const examSubmissions = pgTable("exam_submissions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  examId: uuid("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  studentUserId: uuid("student_user_id").notNull(),
+  status: text("status").notNull().default("in_progress"),
+  answers: jsonb("answers").notNull().default(sql`'{}'::jsonb`),
+  earnedPoints: integer("earned_points").notNull().default(0),
+  totalPoints: integer("total_points").notNull().default(0),
+  percentage: integer("percentage").notNull().default(0),
+  gradeStatus: text("grade_status").notNull().default("failed"),
+  proctorEvents: jsonb("proctor_events").notNull().default(sql`'[]'::jsonb`),
+  violationsCount: integer("violations_count").notNull().default(0),
+  teacherFeedback: text("teacher_feedback"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  serverDeadlineAt: timestamp("server_deadline_at", { withTimezone: true }),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+}, (table) => [
+  check(
+    "exam_submissions_status_check",
+    sql`${table.status} in ('in_progress', 'submitted', 'auto_submitted', 'graded')`,
+  ),
+  unique("exam_submissions_exam_student_key").on(table.examId, table.studentUserId),
+  index("idx_exam_submissions_student").on(table.studentUserId, table.startedAt),
 ])

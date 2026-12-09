@@ -2,6 +2,8 @@ import { and, desc, eq, inArray } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import {
+  exams,
+  examSubmissions,
   exercises,
   practiceAttempts,
   practiceRounds,
@@ -180,6 +182,45 @@ export async function GET(
       .orderBy(desc(speakingSessions.startedAt))
       .limit(20)
 
+    const examSubmissionRows = await db
+      .select({
+        id: examSubmissions.id,
+        examId: examSubmissions.examId,
+        code: exams.code,
+        title: exams.title,
+        status: examSubmissions.status,
+        earnedPoints: examSubmissions.earnedPoints,
+        totalPoints: examSubmissions.totalPoints,
+        percentage: examSubmissions.percentage,
+        gradeStatus: examSubmissions.gradeStatus,
+        violationsCount: examSubmissions.violationsCount,
+        proctorEvents: examSubmissions.proctorEvents,
+        teacherFeedback: examSubmissions.teacherFeedback,
+        startedAt: examSubmissions.startedAt,
+        submittedAt: examSubmissions.submittedAt,
+      })
+      .from(examSubmissions)
+      .innerJoin(exams, eq(examSubmissions.examId, exams.id))
+      .where(and(eq(examSubmissions.studentUserId, studentId), eq(exams.teacherUserId, user.id)))
+      .orderBy(desc(examSubmissions.startedAt))
+
+    const patternMap = new Map<string, { category: string; labelEs: string; count: number }>()
+    for (const m of mistakes) {
+      const ev =
+        m.evaluation && typeof m.evaluation === "object"
+          ? (m.evaluation as { errorCategory?: string; errorLabelEs?: string })
+          : null
+      if (!ev?.errorCategory || ev.errorCategory === "none") continue
+      const existing = patternMap.get(ev.errorCategory) ?? {
+        category: ev.errorCategory,
+        labelEs: ev.errorLabelEs || ev.errorCategory,
+        count: 0,
+      }
+      existing.count++
+      patternMap.set(ev.errorCategory, existing)
+    }
+    const errorPatterns = [...patternMap.values()].sort((a, b) => b.count - a.count)
+
     return Response.json({
       student: profile,
       totalSessions: rounds.filter((r) => r.status === "completed").length,
@@ -192,6 +233,8 @@ export async function GET(
       })),
       mistakes,
       topicStats,
+      errorPatterns,
+      examSubmissions: examSubmissionRows,
       speakingSessions: spokenRows.map((s) => ({
         ...s,
         topicTitle: topicMap.get(s.topicSlug) ?? s.topicSlug,

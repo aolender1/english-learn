@@ -119,11 +119,23 @@ function selectSessionRows<T>(
   const quizEligible = rows.filter((item) => resolveRowExerciseType(getEx(item)) !== "flashcard")
   const pool = quizEligible.length > 0 ? quizEligible : rows
 
-  const openRows = pool.filter((item) => resolveRowExerciseType(getEx(item)) === "open_response")
-  const mcRows = pool.filter((item) => resolveRowExerciseType(getEx(item)) === "multiple_choice")
+  const openRows = pool.filter((item) => {
+    const t = resolveRowExerciseType(getEx(item))
+    return t === "open_response" || t === "cambridge_writing"
+  })
+  const mcRows = pool.filter((item) => {
+    const t = resolveRowExerciseType(getEx(item))
+    return t === "multiple_choice" || t === "cambridge_reading"
+  })
   const interactiveRows = pool.filter((item) => {
     const t = resolveRowExerciseType(getEx(item))
-    return t === "match_pairs" || t === "word_scramble" || t === "pronunciation"
+    return (
+      t === "match_pairs" ||
+      t === "word_scramble" ||
+      t === "pronunciation" ||
+      t === "cambridge_listening" ||
+      t === "cambridge_speaking"
+    )
   })
 
   if (mode === "open_response") {
@@ -132,10 +144,16 @@ function selectSessionRows<T>(
   }
 
   if (mode === "multiple_choice") {
-    // Guests & paused users: zero-AI formats (multiple_choice + match_pairs + word_scramble)
+    // Guests & paused users: zero-AI formats
     const zeroAiRows = pool.filter((item) => {
       const t = resolveRowExerciseType(getEx(item))
-      return t === "multiple_choice" || t === "match_pairs" || t === "word_scramble"
+      return (
+        t === "multiple_choice" ||
+        t === "cambridge_reading" ||
+        t === "cambridge_listening" ||
+        t === "match_pairs" ||
+        t === "word_scramble"
+      )
     })
     if (kidsMode && zeroAiRows.length > 0) {
       const prioritized = [

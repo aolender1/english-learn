@@ -1,7 +1,15 @@
-import { desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
-import { practiceAttempts, practiceRounds, studentInvitations, teacherStudents, userProfiles } from "@/lib/db/schema"
+import {
+  exams,
+  examSubmissions,
+  practiceAttempts,
+  practiceRounds,
+  studentInvitations,
+  teacherStudents,
+  userProfiles,
+} from "@/lib/db/schema"
 import { getSessionUser, jsonError } from "@/lib/api-auth"
 
 export async function GET() {
@@ -41,9 +49,24 @@ export async function GET() {
     totalAnswers: number
     correctAnswers: number
     lastActivity: string | null
+    lastLevel: string | null
+    examsSubmitted: number
+    avgExamPercent: number | null
+    examViolations: number
   }
   const stats = new Map<string, Stats>()
-  for (const id of ids) stats.set(id, { sessions: 0, totalAnswers: 0, correctAnswers: 0, lastActivity: null })
+  for (const id of ids) {
+    stats.set(id, {
+      sessions: 0,
+      totalAnswers: 0,
+      correctAnswers: 0,
+      lastActivity: null,
+      lastLevel: null,
+      examsSubmitted: 0,
+      avgExamPercent: null,
+      examViolations: 0,
+    })
+  }
 
   if (ids.length > 0) {
     const roundStats = await db
@@ -65,6 +88,22 @@ export async function GET() {
       }
     }
 
+    const recentRounds = await db
+      .select({
+        userId: practiceRounds.userId,
+        level: practiceRounds.level,
+      })
+      .from(practiceRounds)
+      .where(inArray(practiceRounds.userId, ids))
+      .orderBy(desc(practiceRounds.startedAt))
+
+    for (const row of recentRounds) {
+      const entry = stats.get(row.userId)
+      if (entry && !entry.lastLevel) {
+        entry.lastLevel = row.level
+      }
+    }
+
     const attemptStats = await db
       .select({
         userId: practiceAttempts.userId,
@@ -83,6 +122,43 @@ export async function GET() {
       entry.correctAnswers = Number(row.correct ?? 0)
       if (row.lastAttempt && (!entry.lastActivity || new Date(row.lastAttempt) > new Date(entry.lastActivity))) {
         entry.lastActivity = row.lastAttempt
+      }
+    }
+
+    const examSubs = await db
+      .select({
+        userId: examSubmissions.studentUserId,
+        status: examSubmissions.status,
+        percentage: examSubmissions.percentage,
+        violationsCount: examSubmissions.violationsCount,
+        submittedAt: examSubmissions.submittedAt,
+      })
+      .from(examSubmissions)
+      .innerJoin(exams, eq(examSubmissions.examId, exams.id))
+      .where(and(eq(exams.teacherUserId, user.id), inArray(examSubmissions.studentUserId, ids)))
+
+    const percentAccMap = new Map<string, number[]>()
+    for (const row of examSubs) {
+      const entry = stats.get(row.userId)
+      if (!entry) continue
+      entry.examViolations += Number(row.violationsCount ?? 0)
+      if (row.status === "submitted" || row.status === "auto_submitted" || row.status === "graded") {
+        entry.examsSubmitted++
+        const list = percentAccMap.get(row.userId) ?? []
+        list.push(Number(row.percentage ?? 0))
+        percentAccMap.set(row.userId, list)
+      }
+      if (
+        row.submittedAt &&
+        (!entry.lastActivity || new Date(row.submittedAt) > new Date(entry.lastActivity))
+      ) {
+        entry.lastActivity = row.submittedAt.toISOString()
+      }
+    }
+    for (const [uid, pcts] of percentAccMap.entries()) {
+      const entry = stats.get(uid)
+      if (entry && pcts.length > 0) {
+        entry.avgExamPercent = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length)
       }
     }
   }

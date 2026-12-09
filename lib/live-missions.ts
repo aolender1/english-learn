@@ -40,7 +40,16 @@ export type TranscriptTurn = {
   ts: number
 }
 
-export type LivePracticeMode = "conversation" | "pronunciation" | "interpreter"
+export type LivePracticeMode = "conversation" | "pronunciation" | "interpreter" | "photo_discussion"
+
+export type PhotoDiscussionContext = {
+  partLabel?: string
+  imageUrl?: string
+  visualAnalysis: string
+  rememberTips?: string[]
+  starterPhrases?: string[]
+  followUpQuestions?: string[]
+}
 
 export type SpeakingMission = {
   mode: LivePracticeMode
@@ -350,6 +359,85 @@ export function buildInterpreterMission(params: {
       "Hablá frases cortas en español relacionadas con el tema",
       "Escuchá cómo suena en inglés natural y repetilo en voz alta",
       "Solo entrada por micrófono (el modo intérprete es audio continuo)",
+    ],
+    systemInstruction,
+  }
+}
+
+export function buildPhotoDiscussionMission(params: {
+  level: CefrLevel
+  topic: TopicDef
+  studentName?: string | null
+  photoContext: PhotoDiscussionContext
+}): SpeakingMission {
+  const { level, topic, studentName, photoContext } = params
+  const profile = getCefrProfile(level)
+  const levelDisplay = levelLabel(level)
+  const cleanFocus = (topic.focus || topic.description || topic.title).trim()
+  const firstName = studentName?.trim().split(/\s+/)[0] || ""
+
+  const objectives: MissionObjective[] = [
+    {
+      id: "photo_overview",
+      labelEs: "Describir lugar y escena general (there is/are)",
+      labelEn: "Describe the setting and objects using 'there is/are'",
+      criterionEn:
+        "The student described the general location or objects visible in the photograph using complete English sentences.",
+    },
+    {
+      id: "photo_actions",
+      labelEs: "Describir personas, ropa y acciones",
+      labelEn: "Describe people and actions in the photograph",
+      criterionEn:
+        "The student described what the people in the photo are doing, wearing, or feeling in English.",
+    },
+    {
+      id: "photo_followup",
+      labelEs: "Responder preguntas del examinador",
+      labelEn: "Answer examiner follow-up questions about the scene",
+      criterionEn:
+        "The student answered follow-up questions with relevant personal ideas or reasons in English.",
+    },
+  ]
+
+  const tipsLine = photoContext.rememberTips?.length
+    ? `Grammar/exam reminders shown to the student: ${photoContext.rememberTips.join(" | ")}`
+    : ""
+  const questionsLine = photoContext.followUpQuestions?.length
+    ? `Follow-up questions you can ask: ${photoContext.followUpQuestions.join(" | ")}`
+    : ""
+
+  const systemInstruction = [
+    `You are a warm, encouraging Cambridge English Speaking Part 2 examiner talking with a ${levelDisplay} student about a photograph.`,
+    firstName ? `The student's name is ${firstName}.` : "",
+    `Topic context: "${topic.title}" (${cleanFocus}).`,
+    `EXACT PHOTOGRAPH DESCRIPTION (the student is looking at this image right now): ${photoContext.visualAnalysis}`,
+    tipsLine,
+    questionsLine,
+    profile.paceInstruction,
+    profile.spanishPolicy,
+    `Start immediately by inviting the student to look at the photograph and describe what they can see (people, place, actions). Gently check details against the photograph description above and ask one natural follow-up question at a time.`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+
+  return {
+    mode: "photo_discussion",
+    level,
+    levelDisplay,
+    topicSlug: topic.slug,
+    topicTitle: topic.title,
+    topicFocus: cleanFocus,
+    missionTitle: `${photoContext.partLabel || "Speaking Part 2"}: ${topic.title}`,
+    missionGoal: `Describí la fotografía en inglés y conversá con el examinador (${levelDisplay}).`,
+    scenarioEs:
+      "La IA conoce cada detalle de esta fotografía. Describí quién aparece, dónde están y qué están haciendo mientras conversás por voz.",
+    suggestedDurationSec: 180,
+    cefrBand: profile.band,
+    objectives,
+    starterPromptsEs: [
+      ...(photoContext.starterPhrases?.slice(0, 3) ?? []),
+      "Usá 'There is / There are' para objetos y 'Present Continuous' para acciones.",
     ],
     systemInstruction,
   }

@@ -54,7 +54,19 @@ import {
 import type { LivePracticeMode } from "@/lib/live-missions"
 import { AudioWordBadge } from "@/components/audio-word-badge"
 import { DictionaryDialog } from "@/components/dictionary-dialog"
+import { StudentExamsPanel } from "@/components/student-exams-panel"
 import { ExerciseMediaCard } from "@/components/exercise-media-card"
+import { CambridgeReadingCard } from "@/components/cambridge-reading-card"
+import { CambridgeListeningCard } from "@/components/cambridge-listening-card"
+import { CambridgeWritingCard } from "@/components/cambridge-writing-card"
+import { CambridgeSpeakingCard } from "@/components/cambridge-speaking-card"
+import type {
+  CambridgeListeningPayload,
+  CambridgeReadingPayload,
+  CambridgeSpeakingPayload,
+  CambridgeWritingPayload,
+} from "@/lib/exercise-payloads"
+import type { PhotoDiscussionContext } from "@/lib/live-missions"
 
 type View = "home" | "level" | "theory" | "quiz" | "results" | "live" | "flashcards"
 type AnswerRecord = {
@@ -86,7 +98,15 @@ function shuffle<T>(items: T[]) {
 
 function prepare(question: Question): Question {
   const type = question.exerciseType
-  if (type === "match_pairs" || type === "word_scramble" || type === "pronunciation" || type === "flashcard") {
+  if (
+    type === "match_pairs" ||
+    type === "word_scramble" ||
+    type === "pronunciation" ||
+    type === "flashcard" ||
+    type === "cambridge_listening" ||
+    type === "cambridge_writing" ||
+    type === "cambridge_speaking"
+  ) {
     return {
       ...question,
       exerciseType: type,
@@ -106,7 +126,7 @@ function prepare(question: Question): Question {
   const answer = options.findIndex((item) => item.correct)
   return {
     ...question,
-    exerciseType: "multiple_choice",
+    exerciseType: type === "cambridge_reading" ? "cambridge_reading" : "multiple_choice",
     options: options.map((item) => item.text),
     answer,
     expectedAnswer: question.expectedAnswer || options[answer]?.text,
@@ -179,6 +199,8 @@ export function GameApp({
   } | null>(null)
   const [liveInitialMode, setLiveInitialMode] = useState<LivePracticeMode>("conversation")
   const [liveTargetPhrases, setLiveTargetPhrases] = useState<string[] | undefined>(undefined)
+  const [livePhotoContext, setLivePhotoContext] = useState<PhotoDiscussionContext | null>(null)
+  const [liveReturnView, setLiveReturnView] = useState<View>("theory")
 
   useEffect(() => {
     setProgress(loadProgress())
@@ -264,9 +286,16 @@ export function GameApp({
   const isInteractiveCustom =
     currentType === "match_pairs" ||
     currentType === "word_scramble" ||
-    currentType === "pronunciation"
+    currentType === "pronunciation" ||
+    currentType === "cambridge_listening" ||
+    currentType === "cambridge_writing" ||
+    currentType === "cambridge_speaking"
+  const isCambridgeReading = currentType === "cambridge_reading"
   const isNativeOpen = current ? currentType === "open_response" : false
-  const useWriteInput = !isInteractiveCustom && (isNativeOpen || (canUseAi && inputMode === "write"))
+  const useWriteInput =
+    !isInteractiveCustom &&
+    !isCambridgeReading &&
+    (isNativeOpen || (canUseAi && inputMode === "write"))
   const isAnswered = selected !== null || currentEvaluation !== null || interactiveResult !== null
   const expectedModelAnswer = current ? current.expectedAnswer || current.options[current.answer] || "" : ""
   const score = answers.filter((answer) => answer.correct).length
@@ -341,10 +370,15 @@ export function GameApp({
     isCorrect: boolean
     selectedAnswer: string
     correctAnswer: string
+    alreadyRecorded?: boolean
   }) {
     if (!current || isAnswered) return
     const elapsedMs = Math.max(0, Date.now() - questionStartedAt)
-    setInteractiveResult(result)
+    setInteractiveResult({
+      isCorrect: result.isCorrect,
+      selectedAnswer: result.selectedAnswer,
+      correctAnswer: result.correctAnswer,
+    })
     const nextAnswers: AnswerRecord[] = [
       ...answers,
       {
@@ -363,7 +397,7 @@ export function GameApp({
       selected: -1,
       answers: nextAnswers,
     })
-    if (roundId && current.id) {
+    if (roundId && current.id && !result.alreadyRecorded) {
       void fetch("/api/practice/attempt", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -876,6 +910,8 @@ export function GameApp({
             </div>
           </section>
 
+          {user && <StudentExamsPanel />}
+
           <section className="flex flex-col gap-8" aria-labelledby="levels-title">
             <div className="flex items-end justify-between gap-5">
               <div>
@@ -1098,7 +1134,11 @@ export function GameApp({
             userName={user.name}
             initialMode={liveInitialMode}
             targetPhrases={liveTargetPhrases}
-            onBack={() => setView("theory")}
+            photoContext={livePhotoContext}
+            onBack={() => {
+              setLivePhotoContext(null)
+              setView(liveReturnView)
+            }}
             onStartWrittenPractice={() => void start(level, currentTopic)}
           />
         ) : (
@@ -1199,22 +1239,37 @@ export function GameApp({
 
           <section className="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:gap-12">
             <div className="flex flex-col gap-5 border-t border-border pt-6">
-              <p className="eyebrow">
-                {currentType === "match_pairs"
-                  ? "Conectar conceptos"
-                  : currentType === "word_scramble"
-                  ? "Armar la oración"
-                  : currentType === "pronunciation"
-                  ? "Entrenador de pronunciación"
-                  : isNativeOpen
-                  ? "Write your answer"
-                  : useWriteInput
-                  ? "Modo Escritura · IA"
-                  : "Complete the sentence"}
-              </p>
-              <h1 className="text-pretty font-serif text-3xl leading-snug md:text-4xl">
-                {current.prompt}
-              </h1>
+              {isCambridgeReading && current.payload && "body" in current.payload ? (
+                <CambridgeReadingCard
+                  payload={current.payload as CambridgeReadingPayload}
+                  prompt={current.prompt}
+                />
+              ) : (
+                <>
+                  <p className="eyebrow">
+                    {currentType === "match_pairs"
+                      ? "Conectar conceptos"
+                      : currentType === "word_scramble"
+                      ? "Armar la oración"
+                      : currentType === "pronunciation"
+                      ? "Entrenador de pronunciación"
+                      : currentType === "cambridge_listening"
+                      ? "Cambridge Trainer · Listening"
+                      : currentType === "cambridge_writing"
+                      ? "Cambridge Trainer · Writing"
+                      : currentType === "cambridge_speaking"
+                      ? "Cambridge Trainer · Speaking"
+                      : isNativeOpen
+                      ? "Write your answer"
+                      : useWriteInput
+                      ? "Modo Escritura · IA"
+                      : "Complete the sentence"}
+                  </p>
+                  <h1 className="text-pretty font-serif text-3xl leading-snug md:text-4xl">
+                    {current.prompt}
+                  </h1>
+                </>
+              )}
               {current.media && <ExerciseMediaCard media={current.media} />}
               {useWriteInput && current.hint && (
                 <div className="flex flex-col items-start gap-2">
@@ -1244,6 +1299,14 @@ export function GameApp({
                     ? "Tocá las fichas en orden para armar la oración:"
                     : currentType === "pronunciation"
                     ? "Escuchá y practicá tu pronunciación en voz alta:"
+                    : currentType === "cambridge_listening"
+                    ? "Escuchá el audio y respondé las preguntas:"
+                    : currentType === "cambridge_writing"
+                    ? "Leé la consigna, verificá los puntos y redactá tu respuesta:"
+                    : currentType === "cambridge_speaking"
+                    ? "Practicá Speaking en voz alta siguiendo la consigna:"
+                    : isCambridgeReading
+                    ? "Elegí la opción correcta según el texto:"
                     : useWriteInput
                     ? "Escribí tu respuesta en inglés:"
                     : "Select the correct option:"}
@@ -1255,7 +1318,17 @@ export function GameApp({
                       ? "Conectar pares · Interactivo"
                       : currentType === "word_scramble"
                       ? "Ordenar oración · Interactivo"
+                      : currentType === "cambridge_listening"
+                      ? "Listening · Solo audio"
+                      : currentType === "cambridge_writing"
+                      ? "Writing · Rúbrica Cambridge"
+                      : currentType === "cambridge_speaking"
+                      ? "Speaking · Voz"
                       : "Pronunciación · Voz"}
+                  </span>
+                ) : isCambridgeReading ? (
+                  <span className="tag text-[10px] font-mono text-primary border-primary/40">
+                    Cambridge Reading
                   </span>
                 ) : !isNativeOpen ? (
                   <div
@@ -1340,6 +1413,45 @@ export function GameApp({
                       onComplete={completeInteractiveExercise}
                     />
                   )}
+                  {currentType === "cambridge_listening" &&
+                    current.payload &&
+                    "questions" in current.payload && (
+                      <CambridgeListeningCard
+                        key={current.id}
+                        payload={current.payload as CambridgeListeningPayload}
+                        onComplete={completeInteractiveExercise}
+                      />
+                    )}
+                  {currentType === "cambridge_writing" &&
+                    current.payload &&
+                    "stimulusBody" in current.payload && (
+                      <CambridgeWritingCard
+                        key={current.id}
+                        payload={current.payload as CambridgeWritingPayload}
+                        exerciseId={current.id}
+                        roundId={roundId}
+                        level={level}
+                        topicSlug={currentTopic?.slug ?? "general"}
+                        canUseAi={canUseAi}
+                        onComplete={completeInteractiveExercise}
+                      />
+                    )}
+                  {currentType === "cambridge_speaking" &&
+                    current.payload &&
+                    "speakingMode" in current.payload && (
+                      <CambridgeSpeakingCard
+                        key={current.id}
+                        payload={current.payload as CambridgeSpeakingPayload}
+                        canUseAi={canUseAi}
+                        onLaunchPhotoLive={(photoCtx) => {
+                          setLiveInitialMode("photo_discussion")
+                          setLivePhotoContext(photoCtx)
+                          setLiveReturnView("quiz")
+                          setView("live")
+                        }}
+                        onComplete={completeInteractiveExercise}
+                      />
+                    )}
 
                   {interactiveResult && (
                     <div className="mt-4 flex flex-col gap-4 border-l-2 border-primary bg-secondary/80 p-5 rounded-r">

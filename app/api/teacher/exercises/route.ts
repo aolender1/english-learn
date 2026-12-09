@@ -6,6 +6,9 @@ import { getSessionUser, jsonError } from "@/lib/api-auth"
 import {
   isValidExerciseType,
   normalizeExercisePayload,
+  type CambridgeListeningPayload,
+  type CambridgeSpeakingPayload,
+  type CambridgeWritingPayload,
   type ExerciseType,
   type FlashcardPayload,
   type MatchPairsPayload,
@@ -57,7 +60,7 @@ function validateAndPrepareExerciseInsert(
   let expectedAnswer: string | null = item.expectedAnswer?.trim() || null
   let normalizedPayload: unknown = null
 
-  if (exerciseType === "multiple_choice") {
+  if (exerciseType === "multiple_choice" || exerciseType === "cambridge_reading") {
     if (
       !Array.isArray(item.options) ||
       item.options.length < 2 ||
@@ -65,11 +68,21 @@ function validateAndPrepareExerciseInsert(
       item.correctAnswerIndex < 0 ||
       item.correctAnswerIndex >= item.options.length
     ) {
-      return { error: "Multiple choice exercises require at least 2 options and a valid answer index." }
+      return { error: "This exercise requires at least 2 options and a valid answer index." }
     }
     cleanOptions = item.options.map((o) => String(o).trim()).filter(Boolean)
     cleanIndex = Math.min(item.correctAnswerIndex, Math.max(0, cleanOptions.length - 1))
     expectedAnswer = expectedAnswer || cleanOptions[cleanIndex] || null
+
+    if (exerciseType === "cambridge_reading") {
+      normalizedPayload = normalizeExercisePayload("cambridge_reading", item.payload, {
+        prompt,
+        expectedAnswer,
+      })
+      if (!normalizedPayload) {
+        return { error: "Cambridge Reading requires a text body inside payload." }
+      }
+    }
   } else if (exerciseType === "open_response") {
     if (!expectedAnswer) {
       return { error: "Expected answer is required for open-response exercises." }
@@ -98,6 +111,19 @@ function validateAndPrepareExerciseInsert(
     } else if (exerciseType === "pronunciation") {
       const pp = normalizedPayload as PronunciationPayload
       expectedAnswer = expectedAnswer || pp.targetPhrase
+    } else if (exerciseType === "cambridge_listening") {
+      const lp = normalizedPayload as CambridgeListeningPayload
+      expectedAnswer = expectedAnswer || `${lp.questions.length} preguntas de comprensión auditiva`
+    } else if (exerciseType === "cambridge_writing") {
+      const wp = normalizedPayload as CambridgeWritingPayload
+      expectedAnswer = expectedAnswer || wp.modelAnswer || `${wp.taskKind} (${wp.minWords}-${wp.maxWords} words)`
+    } else if (exerciseType === "cambridge_speaking") {
+      const sp = normalizedPayload as CambridgeSpeakingPayload
+      expectedAnswer =
+        expectedAnswer ||
+        (sp.speakingMode === "photo_discussion"
+          ? `Speaking Part 2: ${(sp.visualAnalysis ?? "Photo discussion").slice(0, 90)}`
+          : `${sp.turns?.length ?? 0} turnos de Speaking guiado`)
     }
   }
 
@@ -243,14 +269,15 @@ export async function PUT(request: Request) {
 
     if (body.prompt !== undefined) updateData.prompt = body.prompt.trim()
 
-    if (nextType && nextType !== "multiple_choice") {
+    const hasChoiceOptions = nextType === "multiple_choice" || nextType === "cambridge_reading"
+    if (nextType && !hasChoiceOptions) {
       updateData.options = []
       updateData.correctAnswerIndex = 0
     } else if (Array.isArray(body.options)) {
       updateData.options = body.options.map(String)
     }
 
-    if (nextType === "multiple_choice" && typeof body.correctAnswerIndex === "number") {
+    if (hasChoiceOptions && typeof body.correctAnswerIndex === "number") {
       updateData.correctAnswerIndex = body.correctAnswerIndex
     } else if (!nextType && typeof body.correctAnswerIndex === "number") {
       updateData.correctAnswerIndex = body.correctAnswerIndex

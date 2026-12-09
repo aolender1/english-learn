@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { speakingSessions } from "@/lib/db/schema"
 import {
   buildInterpreterMission,
+  buildPhotoDiscussionMission,
   buildPronunciationMission,
   buildSpeakingMission,
   createInitialChecklist,
@@ -10,6 +11,7 @@ import {
   isValidLiveVoice,
   toPublicMission,
   type LivePracticeMode,
+  type PhotoDiscussionContext,
 } from "@/lib/live-missions"
 import { createLiveEphemeralToken, resolveTopicForLive } from "@/lib/live-server"
 
@@ -25,6 +27,7 @@ export async function POST(request: Request) {
     mode?: string
     kidsFriendly?: boolean
     targetPhrases?: string[]
+    photoContext?: PhotoDiscussionContext
   }
   try {
     body = await request.json()
@@ -44,7 +47,11 @@ export async function POST(request: Request) {
   }
 
   const mode: LivePracticeMode =
-    body.mode === "pronunciation" || body.mode === "interpreter" ? body.mode : "conversation"
+    body.mode === "pronunciation" ||
+    body.mode === "interpreter" ||
+    body.mode === "photo_discussion"
+      ? body.mode
+      : "conversation"
   const kidsFriendly = body.kidsFriendly === true
   const targetPhrases = Array.isArray(body.targetPhrases)
     ? body.targetPhrases.map((p) => String(p ?? "").trim()).filter(Boolean)
@@ -54,7 +61,14 @@ export async function POST(request: Request) {
   const voiceName = requestedVoice && isValidLiveVoice(requestedVoice) ? requestedVoice : DEFAULT_LIVE_VOICE
 
   const mission =
-    mode === "pronunciation"
+    mode === "photo_discussion" && body.photoContext?.visualAnalysis
+      ? buildPhotoDiscussionMission({
+          level: resolved.level,
+          topic: resolved.topic,
+          studentName: user.name,
+          photoContext: body.photoContext,
+        })
+      : mode === "pronunciation"
       ? buildPronunciationMission({
           level: resolved.level,
           topic: resolved.topic,

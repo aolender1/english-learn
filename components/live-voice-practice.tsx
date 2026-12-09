@@ -21,6 +21,7 @@ import type { SpeakingSessionEvaluation } from "@/lib/gemini-decisions"
 import { LiveAudioCapture, LiveAudioPlayer } from "@/lib/live-audio"
 import {
   buildInterpreterMission,
+  buildPhotoDiscussionMission,
   buildPronunciationMission,
   buildSpeakingMission,
   createInitialChecklist,
@@ -28,6 +29,7 @@ import {
   LIVE_VOICES,
   type ChecklistItemState,
   type LivePracticeMode,
+  type PhotoDiscussionContext,
   type TranscriptTurn,
 } from "@/lib/live-missions"
 import { playPronunciation } from "@/lib/dictionary"
@@ -40,9 +42,11 @@ type LiveVoicePracticeProps = {
   userName?: string | null
   initialMode?: LivePracticeMode
   targetPhrases?: string[]
+  photoContext?: PhotoDiscussionContext | null
   kidsFriendly?: boolean
   onBack: () => void
   onStartWrittenPractice?: () => void
+  onCompleteSummary?: (evaluation: SpeakingSessionEvaluation | null) => void
 }
 
 type Phase = "ready" | "connecting" | "live" | "evaluating" | "summary"
@@ -70,13 +74,23 @@ export function LiveVoicePractice({
   userName,
   initialMode = "conversation",
   targetPhrases,
+  photoContext,
   kidsFriendly = false,
   onBack,
   onStartWrittenPractice,
+  onCompleteSummary,
 }: LiveVoicePracticeProps) {
   const [liveMode, setLiveMode] = useState<LivePracticeMode>(initialMode)
 
   const missionPreview = useMemo(() => {
+    if (liveMode === "photo_discussion" && photoContext?.visualAnalysis) {
+      return buildPhotoDiscussionMission({
+        level,
+        topic,
+        studentName: userName,
+        photoContext,
+      })
+    }
     if (liveMode === "pronunciation") {
       return buildPronunciationMission({
         level,
@@ -90,7 +104,7 @@ export function LiveVoicePractice({
       return buildInterpreterMission({ level, topic, studentName: userName })
     }
     return buildSpeakingMission({ level, topic, studentName: userName, kidsFriendly })
-  }, [level, topic, userName, liveMode, targetPhrases, kidsFriendly])
+  }, [level, topic, userName, liveMode, targetPhrases, photoContext, kidsFriendly])
 
   const [phase, setPhase] = useState<Phase>("ready")
   const [voiceName, setVoiceName] = useState<string>(DEFAULT_LIVE_VOICE)
@@ -278,6 +292,7 @@ export function LiveVoicePractice({
           mode: liveMode,
           kidsFriendly,
           targetPhrases,
+          photoContext: liveMode === "photo_discussion" ? photoContext : undefined,
         }),
       })
       const tokenData = (await tokenRes.json().catch(() => ({}))) as {
@@ -537,6 +552,7 @@ export function LiveVoicePractice({
         setChecklist(data.checklist)
       }
       setFinalEvaluation(data.evaluation ?? null)
+      onCompleteSummary?.(data.evaluation ?? null)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Error al guardar la evaluación.")
     } finally {
@@ -602,6 +618,53 @@ export function LiveVoicePractice({
         <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-50 p-3.5 text-xs text-amber-950">
           <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-700" />
           <span>{noticeMsg}</span>
+        </div>
+      )}
+
+      {/* Photo context card when practicing Speaking Part 2 */}
+      {liveMode === "photo_discussion" && photoContext && (phase === "ready" || phase === "connecting" || phase === "live") && (
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] rounded-lg border border-primary/30 bg-card p-4 shadow-xs">
+          {photoContext.imageUrl ? (
+            <div className="rounded overflow-hidden border border-border bg-secondary/20 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoContext.imageUrl}
+                alt="Cambridge Speaking Part 2 photograph"
+                className="w-full max-h-72 object-contain"
+              />
+            </div>
+          ) : (
+            <div className="rounded border border-border bg-secondary/20 p-3 text-xs text-foreground">
+              <strong className="text-primary">Escena de la fotografía:</strong>
+              <p className="mt-1">{photoContext.visualAnalysis}</p>
+            </div>
+          )}
+          <div className="flex flex-col gap-3 text-xs">
+            {photoContext.rememberTips && photoContext.rememberTips.length > 0 && (
+              <div className="rounded bg-neutral-800 text-neutral-100 p-3 flex flex-col gap-1.5">
+                <span className="inline-block self-start bg-neutral-200 text-neutral-900 px-2 py-0.5 font-semibold text-[11px]">
+                  Remember
+                </span>
+                <ul className="list-disc pl-4 space-y-1 text-[11px] leading-relaxed">
+                  {photoContext.rememberTips.map((tip, idx) => (
+                    <li key={idx}>{tip}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {photoContext.starterPhrases && photoContext.starterPhrases.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="font-semibold text-primary">Frases útiles para describir:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {photoContext.starterPhrases.map((phrase, idx) => (
+                    <span key={idx} className="tag text-[11px]">
+                      {phrase}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

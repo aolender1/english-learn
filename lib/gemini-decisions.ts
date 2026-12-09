@@ -1,5 +1,9 @@
 import aiModelsConfig from "@/config/ai-models.json"
 import type {
+  CambridgeListeningPayload,
+  CambridgeReadingPayload,
+  CambridgeSpeakingPayload,
+  CambridgeWritingPayload,
   ExerciseType,
   FlashcardPayload,
   MatchPairsPayload,
@@ -428,6 +432,71 @@ function formatAuditableAnswerPreview(item: AuditableExercise, type: ExerciseTyp
   if (type === "pronunciation") {
     const payload = item.payload as PronunciationPayload | undefined
     return `Target Phrase: ${payload?.targetPhrase ?? item.expected_answer ?? ""}\nPhonetic: ${payload?.phonetic ?? ""}\nFocus Sound: ${payload?.focusSound ?? ""}`
+  }
+  if (type === "cambridge_reading") {
+    const payload = item.payload as CambridgeReadingPayload | undefined
+    return [
+      `Reading Artifact (${payload?.artifactType ?? "passage"})`,
+      payload?.artifactTitle ? `Title: ${payload.artifactTitle}` : "",
+      payload?.sender ? `From: ${payload.sender}` : "",
+      payload?.body ? `Text: ${payload.body}` : "",
+      payload?.questionStem ? `Stem: ${payload.questionStem}` : "",
+      `Options: ${(item.options ?? []).map((o, i) => `[${i}] ${o}`).join(" | ")}`,
+      `Marked Correct Index: ${item.correct_answer_index ?? 0}`,
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
+  if (type === "cambridge_listening") {
+    const payload = item.payload as CambridgeListeningPayload | undefined
+    const questions = Array.isArray(payload?.questions) ? payload.questions : []
+    const first = questions[0]
+    return [
+      `Listening Source: ${payload?.audioSource ?? "upload"} (${questions.length} sub-questions)`,
+      payload?.transcript ? `Transcript excerpt: ${payload.transcript.slice(0, 260)}` : "",
+      first
+        ? `Sample Q1: ${first.prompt} | Options: ${(first.options ?? []).join(" / ")} | Answer idx: ${first.correctAnswerIndex ?? 0}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
+  if (type === "cambridge_writing") {
+    const payload = item.payload as CambridgeWritingPayload | undefined
+    return [
+      `Writing Task (${payload?.taskKind ?? "email"}, ${payload?.minWords ?? 80}-${payload?.maxWords ?? 120} words)`,
+      payload?.stimulusTitle ? `Title: ${payload.stimulusTitle}` : "",
+      payload?.stimulusBody ? `Stimulus: ${payload.stimulusBody}` : "",
+      Array.isArray(payload?.checklist) ? `Checklist: ${payload.checklist.join(" | ")}` : "",
+      payload?.modelAnswer ? `Model Answer: ${payload.modelAnswer.slice(0, 220)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
+  if (type === "cambridge_speaking") {
+    const payload = item.payload as CambridgeSpeakingPayload | undefined
+    if (payload?.speakingMode === "photo_discussion") {
+      return [
+        `Speaking Part 2 (photo_discussion)`,
+        payload.visualAnalysis ? `Visual Analysis: ${payload.visualAnalysis.slice(0, 260)}` : "",
+        payload.rememberTips?.length ? `Remember: ${payload.rememberTips.join(" | ")}` : "",
+        payload.followUpQuestions?.length
+          ? `Questions: ${payload.followUpQuestions.join(" | ")}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    }
+    const turns = Array.isArray(payload?.turns) ? payload.turns : []
+    const t1 = turns[0]
+    return [
+      `Speaking Part 1 (guided_choices, ${turns.length} turns)`,
+      t1
+        ? `Turn 1: ${t1.question} | Options: ${t1.options.join(" / ")} | Answer idx: ${t1.correctIndex}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n")
   }
   if (type === "open_response") {
     return `Expected Answer: ${item.expected_answer ?? ""}\nAcceptable Alternatives: ${(item.acceptable_answers ?? []).join(" | ")}`
@@ -1037,5 +1106,290 @@ export async function evaluateLiveSession(params: {
         outputTokens: response.usage?.total_output_tokens ?? 0,
       },
     },
+  }
+}
+
+export type CambridgeWritingEvaluation = {
+  passed: boolean
+  wordCount: number
+  minWords: number
+  maxWords: number
+  contentScore: number
+  communicativeScore: number
+  organisationScore: number
+  languageScore: number
+  totalScore: number
+  maxScore: 20
+  percentage: number
+  meetsLevelProb: number
+  strengthsEs: string[]
+  improvementsEs: string[]
+  correctedSample?: string
+  latencyMs: number
+}
+
+async function generateWritingFeedbackEs(params: {
+  payload: CambridgeWritingPayload
+  studentText: string
+  level: CefrLevel
+  scores: { content: number; communicative: number; organisation: number; language: number }
+}): Promise<{ strengthsEs: string[]; improvementsEs: string[]; correctedSample?: string } | null> {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) return null
+  const model =
+    process.env.GEMINI_EXERCISE_MODEL ??
+    aiModelsConfig.tasks.lightweight.primaryModel ??
+    "gemini-3.5-flash-lite"
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 12_000)
+
+  try {
+    const prompt = `Sos un examinador oficial de Cambridge English (${params.level.toUpperCase()}) dando devolución breve y clara en español rioplatense/neutro a un estudiante.
+
+CONSIGNA (${params.payload.taskKind}, ${params.payload.minWords}-${params.payload.maxWords} palabras):
+${params.payload.stimulusBody}
+
+PUNTOS CLAVE DE LA CONSIGNA:
+${params.payload.checklist.map((c, i) => `${i + 1}. ${c}`).join("\n")}
+
+TEXTO DEL ESTUDIANTE:
+"""
+${params.studentText}
+"""
+
+PUNTAJES OBTENIDOS (0-5 cada eje):
+- Content: ${params.scores.content}
+- Communicative Achievement: ${params.scores.communicative}
+- Organisation: ${params.scores.organisation}
+- Language: ${params.scores.language}
+
+Devolvé JSON estricto con:
+- "strengths_es": 2 puntos positivos concretos en español citando qué hizo bien.
+- "improvements_es": 2 a 3 recomendaciones concretas en español para mejorar el texto.
+- "corrected_sample": versión pulida y corregida del texto del estudiante manteniendo sus ideas originales y respetando el rango de palabras.`
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "x-goog-api-key": apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                strengths_es: { type: "ARRAY", items: { type: "STRING" } },
+                improvements_es: { type: "ARRAY", items: { type: "STRING" } },
+                corrected_sample: { type: "STRING" },
+              },
+              required: ["strengths_es", "improvements_es"],
+            },
+          },
+        }),
+        signal: controller.signal,
+      },
+    )
+
+    if (!response.ok) return null
+    const raw = (await response.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+    }
+    const text = raw.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? ""
+    if (!text) return null
+    const parsed = JSON.parse(text) as {
+      strengths_es?: unknown[]
+      improvements_es?: unknown[]
+      corrected_sample?: unknown
+    }
+    const strengthsEs = Array.isArray(parsed.strengths_es)
+      ? parsed.strengths_es.map((s) => String(s ?? "").trim()).filter(Boolean).slice(0, 3)
+      : []
+    const improvementsEs = Array.isArray(parsed.improvements_es)
+      ? parsed.improvements_es.map((s) => String(s ?? "").trim()).filter(Boolean).slice(0, 4)
+      : []
+    const correctedSample =
+      typeof parsed.corrected_sample === "string" && parsed.corrected_sample.trim()
+        ? parsed.corrected_sample.trim()
+        : undefined
+    return { strengthsEs, improvementsEs, correctedSample }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+/**
+ * Evaluates a Cambridge Writing submission using Gemini Decision-1's 4 official Cambridge scales (0-5 each)
+ * plus actionable Spanish feedback.
+ */
+export async function evaluateCambridgeWriting(params: {
+  payload: CambridgeWritingPayload
+  studentText: string
+  level: CefrLevel
+  topicTitle: string
+}): Promise<CambridgeWritingEvaluation> {
+  const { payload, studentText, level, topicTitle } = params
+  const wordCount = studentText.trim().split(/\s+/).filter(Boolean).length
+
+  const input = [
+    `CEFR TARGET LEVEL: ${level.toUpperCase()}`,
+    `TOPIC: ${topicTitle}`,
+    `WRITING TASK (${payload.partLabel ?? "Writing"}, ${payload.taskKind}, target ${payload.minWords}-${payload.maxWords} words, student wrote ${wordCount} words)`,
+    payload.stimulusTitle ? `STIMULUS TITLE: ${payload.stimulusTitle}` : "",
+    payload.stimulusSender ? `SENDER: ${payload.stimulusSender}` : "",
+    `STIMULUS / PROMPT:\n${payload.stimulusBody}`,
+    payload.annotations?.length ? `ANNOTATIONS: ${payload.annotations.join(" | ")}` : "",
+    `REQUIRED CHECKLIST POINTS:\n${payload.checklist.map((c, i) => `${i + 1}. ${c}`).join("\n")}`,
+    payload.modelAnswer ? `REFERENCE MODEL ANSWER:\n${payload.modelAnswer}` : "",
+    ``,
+    `STUDENT RESPONSE (${wordCount} words):\n${studentText}`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  const t0 = Date.now()
+  const response = await callDecisionsApi(input, {
+    content: {
+      type: "score",
+      instructions:
+        "Score Cambridge Writing 'Content' (0 to 5): did the student cover ALL required checklist points and keep the response relevant?",
+      criteria: [
+        "0 - Totally irrelevant or fewer than 10 intelligible English words.",
+        "1 - Minimal relevance; most required points omitted or misunderstood.",
+        "2 - Some points addressed with major omissions or irrelevancies.",
+        "3 - Most required points covered with minor omissions.",
+        "4 - All required points covered with slight lack of detail.",
+        "5 - All required content points fully developed, clear, and relevant.",
+      ],
+    },
+    communicative_achievement: {
+      type: "score",
+      instructions: `Score Cambridge Writing 'Communicative Achievement' (0 to 5) for a ${payload.taskKind} at ${level.toUpperCase()}: register, tone, and clarity.`,
+      criteria: [
+        "0 - Communication not achieved.",
+        "1 - Confusing or wrong register/format.",
+        "2 - Basic ideas communicated, uneven tone or awkward format.",
+        "3 - Holds target reader's attention and uses generally appropriate tone.",
+        "4 - Natural tone and effective conventions for the task genre.",
+        "5 - Effortlessly engages reader with wholly appropriate Cambridge genre conventions.",
+      ],
+    },
+    organisation: {
+      type: "score",
+      instructions:
+        "Score Cambridge Writing 'Organisation' (0 to 5): paragraphing, logical sequencing, and linking words/cohesive devices.",
+      criteria: [
+        "0 - No logical structure.",
+        "1 - Disconnected sentences with no cohesive devices.",
+        "2 - Basic connectors ('and', 'but', 'because') with weak paragraphing.",
+        "3 - Generally well organised into logical paragraphs with varied basic linkers.",
+        "4 - Coherent flow with effective paragraphing and natural cohesive devices.",
+        "5 - Seamless progression, clear paragraphs, and varied cohesive structures.",
+      ],
+    },
+    language: {
+      type: "score",
+      instructions: `Score Cambridge Writing 'Language' (0 to 5) for ${level.toUpperCase()}: vocabulary range, grammar accuracy, and spelling.`,
+      criteria: [
+        "0 - Too little accurate language to evaluate.",
+        "1 - Frequent errors in basic grammar/spelling that impede comprehension.",
+        "2 - Simple vocabulary and repetitive structures with noticeable errors.",
+        "3 - Everyday vocabulary and basic/intermediate grammar mostly accurate for the level.",
+        "4 - Good range of level vocabulary and complex structures with minor non-impeding slips.",
+        "5 - Confident, accurate grammar and varied, natural vocabulary exceeding expectations.",
+      ],
+    },
+    meets_level: {
+      type: "noul",
+      instructions: `Overall, does this writing meet a passing Cambridge standard for ${level.toUpperCase()}?`,
+      criteria: {
+        true_description: "Student fulfilled the task understandably at or near the target CEFR level.",
+        false_description: "Task was left incomplete, off-topic, mostly Spanish, or far below target level.",
+      },
+    },
+  })
+
+  const round1 = (n: number) => Math.round(n * 10) / 10
+  const cAns = response.answers?.content
+  const caAns = response.answers?.communicative_achievement
+  const oAns = response.answers?.organisation
+  const lAns = response.answers?.language
+  const mAns = response.answers?.meets_level
+
+  const contentScore = round1(cAns?.type === "score" ? cAns.score : 0)
+  const communicativeScore = round1(caAns?.type === "score" ? caAns.score : 0)
+  const organisationScore = round1(oAns?.type === "score" ? oAns.score : 0)
+  const languageScore = round1(lAns?.type === "score" ? lAns.score : 0)
+  const totalScore = round1(contentScore + communicativeScore + organisationScore + languageScore)
+  const percentage = Math.min(100, Math.max(0, Math.round((totalScore / 20) * 100)))
+  const meetsLevelProb = mAns?.type === "noul" ? mAns.noul : 0
+  const passed = totalScore >= 12 || (meetsLevelProb >= 0.55 && totalScore >= 10)
+
+  const feedback = await generateWritingFeedbackEs({
+    payload,
+    studentText,
+    level,
+    scores: {
+      content: contentScore,
+      communicative: communicativeScore,
+      organisation: organisationScore,
+      language: languageScore,
+    },
+  })
+
+  const latencyMs = Date.now() - t0
+  const fallbackStrengths =
+    totalScore >= 12
+      ? ["Completaste la consigna principal de forma comprensible.", "Respetaste el formato solicitado."]
+      : ["Intentaste responder en inglés dentro de la temática pedida."]
+  const fallbackImprovements: string[] = []
+  if (wordCount < payload.minWords) {
+    fallbackImprovements.push(
+      `Extensión corta (${wordCount} palabras): intentá llegar al menos a ${payload.minWords} palabras desarrollando más los puntos.`,
+    )
+  } else if (wordCount > payload.maxWords + 15) {
+    fallbackImprovements.push(
+      `Te excediste en palabras (${wordCount}): tratá de mantenerte cerca del máximo (${payload.maxWords}).`,
+    )
+  }
+  if (contentScore < 3.5) {
+    fallbackImprovements.push("Verificá cubrir cada ítem de la lista de verificación.")
+  }
+  if (organisationScore < 3.5) {
+    fallbackImprovements.push("Organizá el texto en párrafos claros usando conectores (First, However, Also, Finally).")
+  }
+  if (languageScore < 3.5) {
+    fallbackImprovements.push("Revisá tiempos verbales, preposiciones y ortografía antes de entregar.")
+  }
+
+  return {
+    passed,
+    wordCount,
+    minWords: payload.minWords,
+    maxWords: payload.maxWords,
+    contentScore,
+    communicativeScore,
+    organisationScore,
+    languageScore,
+    totalScore,
+    maxScore: 20,
+    percentage,
+    meetsLevelProb,
+    strengthsEs: feedback?.strengthsEs.length ? feedback.strengthsEs : fallbackStrengths,
+    improvementsEs: feedback?.improvementsEs.length
+      ? feedback.improvementsEs
+      : fallbackImprovements.length > 0
+      ? fallbackImprovements
+      : ["¡Buen nivel! Seguí sumando expresiones idiomáticas y conectores variados."],
+    correctedSample: feedback?.correctedSample,
+    latencyMs,
   }
 }
