@@ -1413,8 +1413,8 @@ async function callGemini(
     }
   }
 
-  // Gemini 4 models use thinkingLevel (LOW/MEDIUM/HIGH/XHIGH), never thinkingBudget
-  if (model.startsWith("gemini-4-")) {
+  // Gemini Helium / Gemini 4 models use thinkingLevel (LOW/MEDIUM/HIGH/XHIGH), never thinkingBudget
+  if (model === "gemini-helium" || model.startsWith("gemini-4-")) {
     generationConfig.thinkingConfig = {
       thinkingLevel: options?.thinkingLevel ?? "LOW",
     }
@@ -1490,7 +1490,7 @@ async function callWithFallback<T>(
       ? 28_000
       : opts?.hasMedia
       ? 24_000
-      : model.startsWith("gemini-4-") || model === "gemini-3.8-flash"
+      : model === "gemini-helium" || model.startsWith("gemini-4-") || model === "gemini-3.8-flash"
       ? 14_000
       : 24_000
     const timeoutMs = Math.min(preferredTimeout, remainingBudget)

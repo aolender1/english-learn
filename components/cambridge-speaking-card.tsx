@@ -1,27 +1,17 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
-import { Check, HelpCircle, Mic, MicOff, Sparkles, Volume2, X } from "lucide-react"
+import { useMemo, useState } from "react"
+import { Check, HelpCircle, Loader2, Mic, MicOff, Sparkles, Volume2, X } from "lucide-react"
 import type { CambridgeSpeakingPayload, CambridgeSpeakingTurn } from "@/lib/exercise-payloads"
 import type { PhotoDiscussionContext } from "@/lib/live-missions"
 import { playPronunciation } from "@/lib/dictionary"
+import { extractCustomVocabulary, useLiveTranscribe } from "@/lib/use-live-transcribe"
 
 type Props = {
   payload: CambridgeSpeakingPayload
   canUseAi: boolean
   onLaunchPhotoLive?: (photoContext: PhotoDiscussionContext) => void
   onComplete: (result: { isCorrect: boolean; selectedAnswer: string; correctAnswer: string }) => void
-}
-
-type SpeechRecInstance = {
-  lang: string
-  interimResults: boolean
-  maxAlternatives: number
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onerror: ((ev: { error: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
 }
 
 function normalizeSpokenWords(text: string): string[] {
@@ -66,7 +56,6 @@ export function CambridgeSpeakingCard({
 }: Props) {
   const turns: CambridgeSpeakingTurn[] = useMemo(() => payload.turns ?? [], [payload.turns])
   const [turnIdx, setTurnIdx] = useState(0)
-  const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState("")
   const [speechError, setSpeechError] = useState<string | null>(null)
   const [turnResult, setTurnResult] = useState<{
@@ -76,16 +65,7 @@ export function CambridgeSpeakingCard({
   } | null>(null)
   const [results, setResults] = useState<Array<{ question: string; picked: string; correctText: string; isCorrect: boolean }>>([])
   const [photoPracticed, setPhotoPracticed] = useState(false)
-
-  const recRef = useRef<SpeechRecInstance | null>(null)
-
-  useEffect(() => {
-    return () => {
-      try {
-        recRef.current?.stop()
-      } catch {}
-    }
-  }, [])
+  const transcribe = useLiveTranscribe({ enableAi: canUseAi, languageCodes: ["en-US"] })
 
   if (payload.speakingMode === "photo_discussion") {
     const photoContext: PhotoDiscussionContext = {
@@ -222,27 +202,16 @@ export function CambridgeSpeakingCard({
   }
 
   function startSpeechCapture() {
-    setSpeechError(null)
-    setTranscript("")
-    const w = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecInstance
-      webkitSpeechRecognition?: new () => SpeechRecInstance
-    }
-    const Rec = w.SpeechRecognition || w.webkitSpeechRecognition
-    if (!Rec) {
-      setSpeechError(
-        "Tu navegador no soporta reconocimiento de voz directo. Podés elegir la opción correcta tocándola abajo.",
-      )
+    if (transcribe.listening) {
+      transcribe.stop()
       return
     }
-
-    try {
-      const recognition = new Rec()
-      recognition.lang = "en-US"
-      recognition.interimResults = false
-      recognition.maxAlternatives = 2
-      recognition.onresult = (ev) => {
-        const heard = ev.results?.[0]?.[0]?.transcript?.trim() ?? ""
+    setSpeechError(null)
+    setTranscript("")
+    const vocab = extractCustomVocabulary(currentTurn.options)
+    void transcribe.start({
+      customVocabulary: vocab,
+      onFinal: (heard) => {
         setTranscript(heard)
         const matchedIdx = matchSpokenTranscriptToOption(heard, currentTurn.options)
         if (matchedIdx >= 0) {
@@ -252,25 +221,8 @@ export function CambridgeSpeakingCard({
             `Escuchamos "${heard}", pero no coincidió claramente con una de las opciones. Reintentá o tocá tu respuesta abajo.`,
           )
         }
-      }
-      recognition.onerror = (ev) => {
-        setListening(false)
-        setSpeechError(
-          ev.error === "not-allowed"
-            ? "Permiso de micrófono denegado."
-            : "No pudimos capturar tu voz. Intentá nuevamente o tocá una opción.",
-        )
-      }
-      recognition.onend = () => {
-        setListening(false)
-      }
-      recRef.current = recognition
-      setListening(true)
-      recognition.start()
-    } catch {
-      setListening(false)
-      setSpeechError("Error al iniciar el reconocimiento de voz.")
-    }
+      },
+    })
   }
 
   function advanceTurn() {
@@ -333,15 +285,34 @@ export function CambridgeSpeakingCard({
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
-            disabled={listening || Boolean(turnResult)}
+            disabled={transcribe.processing || Boolean(turnResult)}
             onClick={startSpeechCapture}
             className={`button-primary py-2 px-4 text-xs flex items-center gap-2 ${
-              listening ? "animate-pulse" : ""
+              transcribe.listening ? "animate-pulse" : ""
             }`}
           >
-            {listening ? <MicOff size={15} /> : <Mic size={15} />}
-            {listening ? "Escuchando tu respuesta en inglés…" : "Responder hablando"}
+            {transcribe.processing ? (
+              <Loader2 size={15} className="animate-spin" />
+            ) : transcribe.listening ? (
+              <MicOff size={15} />
+            ) : (
+              <Mic size={15} />
+            )}
+            {transcribe.processing
+              ? "Transcribiendo…"
+              : transcribe.listening
+              ? "Detener y evaluar"
+              : "Responder hablando"}
           </button>
+          {transcribe.listening && (
+            <span className="text-[11px] font-mono text-primary">
+              {transcribe.engine === "batch"
+                ? "Gemini Transcribe 1"
+                : transcribe.engine === "browser"
+                ? "Navegador"
+                : "Gemini Transcribe Live 1"}
+            </span>
+          )}
           {transcript && (
             <span className="text-xs font-mono bg-secondary px-2.5 py-1 rounded border border-border">
               Dijiste: “{transcript}”
@@ -349,10 +320,16 @@ export function CambridgeSpeakingCard({
           )}
         </div>
 
-        {speechError && (
+        {(transcribe.listening || transcribe.processing) && transcribe.interimText && (
+          <p className="text-xs italic text-primary bg-primary/5 border border-primary/20 rounded px-2.5 py-1.5">
+            {transcribe.interimText}
+          </p>
+        )}
+
+        {(speechError || transcribe.error) && (
           <p className="text-xs text-amber-700 flex items-center gap-1.5">
             <HelpCircle size={13} className="shrink-0" />
-            {speechError}
+            {speechError || transcribe.error}
           </p>
         )}
       </div>

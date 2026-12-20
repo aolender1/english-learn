@@ -1566,7 +1566,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
       if (!res.ok) throw new Error(data.error ?? "AI Generation failed")
       const qaText =
         data.qa && !data.qa.skipped && data.qa.checked > 0
-          ? `QA Decision-1: ${data.qa.passed}/${data.qa.checked} aprobados`
+          ? `QA Decision-2: ${data.qa.passed}/${data.qa.checked} aprobados`
           : ""
       const modelText = data.modelUsed ? `Modelo: ${data.modelUsed}` : ""
 
@@ -2025,7 +2025,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               {studentDetail.errorPatterns && studentDetail.errorPatterns.length > 0 && (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 flex flex-col gap-2.5">
                   <h3 className="text-sm font-semibold text-destructive">
-                    Patrones de error detectados (Decision-1)
+                    Patrones de error detectados (Decision-2)
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {studentDetail.errorPatterns.map((pat) => (
@@ -2266,7 +2266,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               <div className="flex flex-col gap-3">
                 <h3 className="text-lg font-semibold tracking-tight flex items-center gap-2">
                   <Mic size={18} className="text-primary" />
-                  Live Speaking Sessions (Gemini 4 Live + Decision 1)
+                  Live Speaking Sessions (Gemini Live 1 + Decision 2)
                 </h3>
                 {!studentDetail.speakingSessions || studentDetail.speakingSessions.length === 0 ? (
                   <p className="text-sm text-muted-foreground border border-dashed border-border p-4">
@@ -3293,7 +3293,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                 disabled={generatingAi}
                 aria-label="Gemini model tier"
               >
-                <option value="heavy">Gemini 4 Hydrogen</option>
+                <option value="heavy">Gemini Helium</option>
                 <option value="lightweight">3.5 Flash-Lite</option>
               </select>
               <select
@@ -5144,12 +5144,12 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                     onClick={curateTopicMedia}
                     disabled={curatingMedia || !selectedTopicSlug}
                     className="button-secondary py-1 px-3 text-xs flex items-center gap-1.5"
-                    title="Busca visuales (Noto gratis o KLIPY + Decision 1) para hasta 8 ejercicios sin imagen"
+                    title="Busca visuales (Noto gratis o KLIPY + Decision 2) para hasta 8 ejercicios sin imagen"
                   >
                     <ImageIcon size={13} />
                     {curatingMedia
-                      ? "Ilustrando con Decision 1…"
-                      : "Auto-ilustrar Topic (KLIPY + Decision 1)"}
+                      ? "Ilustrando con Decision 2…"
+                      : "Auto-ilustrar Topic (KLIPY + Decision 2)"}
                   </button>
                 )}
                 <span className="text-xs text-muted-foreground font-mono">

@@ -18,7 +18,10 @@ const DECISIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/dec
 export const DECISION_MODEL =
   process.env.GEMINI_DECISION_MODEL ??
   aiModelsConfig.tasks.decision?.primaryModel ??
-  "gemini-decision-1"
+  "gemini-decision-2"
+
+export const DECISION_FALLBACK_MODELS: string[] =
+  aiModelsConfig.tasks.decision?.fallbackModels ?? ["gemini-decision-1"]
 
 export type ErrorCategory =
   | "none"
@@ -191,45 +194,66 @@ export async function callDecisionsApi(
   questions: Record<string, DecisionQuestion>,
 ): Promise<DecisionsApiResponse> {
   const key = requireApiKey()
+  const modelsToTry = Array.from(
+    new Set([DECISION_MODEL, ...DECISION_FALLBACK_MODELS].filter(Boolean)),
+  )
   let lastError: unknown
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 25_000)
+  for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
+    const model = modelsToTry[mIdx]
+    const isLastModel = mIdx === modelsToTry.length - 1
+    const maxAttempts = isLastModel ? 2 : 1
 
-    try {
-      const response = await fetch(DECISIONS_ENDPOINT, {
-        method: "POST",
-        headers: {
-          "x-goog-api-key": key,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: DECISION_MODEL,
-          input,
-          questions,
-        }),
-        signal: controller.signal,
-      })
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 25_000)
 
-      const data = (await response.json()) as DecisionsApiResponse
-      if (response.ok) return data
+      try {
+        const response = await fetch(DECISIONS_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "x-goog-api-key": key,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            input,
+            questions,
+          }),
+          signal: controller.signal,
+        })
 
-      const message = data.error?.message ?? `Decisions API error (${response.status})`
-      if ((response.status === 429 || response.status === 503) && attempt === 0) {
+        const data = (await response.json()) as DecisionsApiResponse
+        if (response.ok) return data
+
+        const message = data.error?.message ?? `Decisions API error (${response.status})`
         lastError = new Error(message)
-        await new Promise((resolve) => setTimeout(resolve, 400))
-        continue
+        const isTransient = response.status === 429 || response.status === 503
+        if (isTransient && !isLastModel) {
+          console.warn(
+            `[gemini-decisions] Model "${model}" returned ${response.status}, falling back:`,
+            message,
+          )
+          break
+        }
+        if (isTransient && attempt + 1 < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 400))
+          continue
+        }
+        if (!isLastModel && (response.status === 400 || response.status === 404)) {
+          break
+        }
+        throw lastError
+      } catch (error) {
+        lastError = error
+        if (attempt + 1 < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 400))
+          continue
+        }
+        if (isLastModel) throw lastError
+      } finally {
+        clearTimeout(timeout)
       }
-      throw new Error(message)
-    } catch (error) {
-      lastError = error
-      if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 400))
-        continue
-      }
-    } finally {
-      clearTimeout(timeout)
     }
   }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Check, Link2, Mic, Square, Upload, Volume2 } from "lucide-react"
+import { Check, Link2, Loader2, Mic, Sparkles, Square, Upload, Volume2 } from "lucide-react"
 import { extractYoutubeVideoId } from "@/lib/exercise-payloads"
 
 export type ListeningAudioDraft = {
@@ -38,6 +38,8 @@ function blobToBase64(blob: Blob): Promise<string> {
 
 export function TeacherAudioSourcePicker({ value, onChange, compact }: Props) {
   const [uploading, setUploading] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
+  const [transcribeMsg, setTranscribeMsg] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const [recordSeconds, setRecordSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -143,6 +145,44 @@ export function TeacherAudioSourcePicker({ value, onChange, compact }: Props) {
   function stopRecording() {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       mediaRecorderRef.current.stop()
+    }
+  }
+
+  async function handleAutoTranscribe() {
+    if (!value.audioBase64 && !value.audioUrl) return
+    setTranscribing(true)
+    setError(null)
+    setTranscribeMsg(null)
+    try {
+      const res = await fetch("/api/teacher/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataBase64: value.audioBase64?.dataBase64,
+          mimeType: value.audioBase64?.mimeType,
+          audioUrl: value.audioUrl || undefined,
+          diarization: true,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        transcript?: string
+        modelUsed?: string
+        error?: string
+      }
+      if (!res.ok) {
+        throw new Error(data.error ?? "No se pudo transcribir el audio.")
+      }
+      const text = (data.transcript ?? "").trim()
+      if (!text) {
+        setTranscribeMsg("No se detectó voz en el audio.")
+        return
+      }
+      onChange({ ...value, transcript: text })
+      setTranscribeMsg(`✓ Transcripción lista (${data.modelUsed ?? "gemini-transcribe-1"}).`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error transcribiendo el audio.")
+    } finally {
+      setTranscribing(false)
     }
   }
 
@@ -321,7 +361,29 @@ export function TeacherAudioSourcePicker({ value, onChange, compact }: Props) {
       )}
 
       {value.audioUrl && value.audioSource !== "youtube" && (
-        <audio controls src={value.audioUrl} className="w-full h-9" />
+        <div className="flex flex-col gap-2">
+          <audio controls src={value.audioUrl} className="w-full h-9" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={transcribing || uploading}
+              onClick={() => void handleAutoTranscribe()}
+              className="button-secondary py-1 px-3 text-xs inline-flex items-center gap-1.5 border-primary/40 text-primary"
+            >
+              {transcribing ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Sparkles size={13} />
+              )}
+              {transcribing
+                ? "Transcribiendo audio…"
+                : "Transcribir automáticamente (Gemini Transcribe 1)"}
+            </button>
+            {transcribeMsg && (
+              <span className="text-[11px] font-medium text-emerald-700">{transcribeMsg}</span>
+            )}
+          </div>
+        </div>
       )}
 
       <div className={`grid gap-2 ${compact ? "grid-cols-1" : "sm:grid-cols-[11rem_1fr]"}`}>

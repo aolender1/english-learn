@@ -22,10 +22,10 @@ export const LIVE_WS_BASE_URL =
 export const LIVE_MODEL =
   process.env.GEMINI_LIVE_MODEL ??
   aiModelsConfig.tasks.live?.primaryModel ??
-  "gemini-4-live"
+  "gemini-live-1"
 
 export const LIVE_FALLBACK_MODELS: string[] =
-  aiModelsConfig.tasks.live?.fallbackModels ?? ["gemini-3.8-live"]
+  aiModelsConfig.tasks.live?.fallbackModels ?? ["gemini-4-live", "gemini-3.8-live"]
 
 export const LIVE_TRANSLATE_MODEL =
   process.env.GEMINI_LIVE_TRANSLATE_MODEL ??
@@ -34,6 +34,14 @@ export const LIVE_TRANSLATE_MODEL =
 
 export const LIVE_TRANSLATE_FALLBACK_MODELS: string[] =
   aiModelsConfig.tasks.liveTranslate?.fallbackModels ?? ["gemini-3.5-live-translate-preview"]
+
+export const TRANSCRIBE_LIVE_MODEL =
+  process.env.GEMINI_TRANSCRIBE_LIVE_MODEL ??
+  aiModelsConfig.tasks.transcribeLive?.primaryModel ??
+  "gemini-transcribe-live-1"
+
+export const TRANSCRIBE_LIVE_FALLBACK_MODELS: string[] =
+  aiModelsConfig.tasks.transcribeLive?.fallbackModels ?? ["gemini-3.5-transcribe-live"]
 
 export async function resolveTopicForLive(
   levelInput: string,
@@ -230,4 +238,103 @@ export async function createLiveEphemeralToken(params: {
   }
 
   throw lastError ?? new Error("Live auth token request failed")
+}
+
+export async function createTranscribeLiveEphemeralToken(params?: {
+  languageCodes?: string[]
+  customVocabulary?: string[]
+}): Promise<{ token: string; model: string; expiresAt: string; wsBaseUrl: string }> {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured")
+  }
+
+  const languageCodes =
+    Array.isArray(params?.languageCodes) && params.languageCodes.length > 0
+      ? params.languageCodes.map((c) => String(c).trim()).filter(Boolean)
+      : ["en-US"]
+  const customVocabulary = Array.isArray(params?.customVocabulary)
+    ? Array.from(
+        new Set(
+          params.customVocabulary
+            .map((term) => String(term ?? "").trim())
+            .filter((term) => term.length > 0 && term.length <= 80),
+        ),
+      ).slice(0, 1000)
+    : []
+
+  const expireTime = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+  const newSessionExpireTime = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+  const modelsToTry = Array.from(
+    new Set([TRANSCRIBE_LIVE_MODEL, ...TRANSCRIBE_LIVE_FALLBACK_MODELS].filter(Boolean)),
+  )
+  let lastError: Error | null = null
+
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const candidateModel = modelsToTry[i]
+    const isLast = i === modelsToTry.length - 1
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 12_000)
+
+    const inputAudioTranscription: Record<string, unknown> = { languageCodes }
+    if (customVocabulary.length > 0) {
+      inputAudioTranscription.customVocabulary = customVocabulary
+    }
+
+    const bidiGenerateContentSetup = {
+      model: `models/${candidateModel}`,
+      generationConfig: {
+        responseModalities: ["TEXT"],
+      },
+      inputAudioTranscription,
+    }
+
+    try {
+      const res = await fetch(AUTH_TOKENS_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "x-goog-api-key": apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          uses: 1,
+          expireTime,
+          newSessionExpireTime,
+          bidiGenerateContentSetup,
+        }),
+        signal: controller.signal,
+      })
+
+      const data = (await res.json().catch(() => ({}))) as {
+        name?: string
+        error?: { message?: string }
+      }
+
+      if (res.ok && data.name) {
+        return {
+          token: data.name,
+          model: candidateModel,
+          expiresAt: expireTime,
+          wsBaseUrl: LIVE_WS_BASE_URL,
+        }
+      }
+
+      const msg = data.error?.message || `Transcribe Live auth token failed (${res.status})`
+      lastError = new Error(msg)
+      const shouldFallback =
+        !isLast && (res.status === 400 || res.status === 404 || res.status === 429 || res.status === 503)
+      if (!shouldFallback) throw lastError
+      console.warn(
+        `[live-server] Transcribe model "${candidateModel}" token creation failed (${res.status}), falling back:`,
+        msg,
+      )
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error("Transcribe Live auth token failed")
+      if (isLast) throw lastError
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
+  throw lastError ?? new Error("Transcribe Live auth token failed")
 }

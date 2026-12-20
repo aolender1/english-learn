@@ -117,7 +117,7 @@ export function LiveVoicePractice({
 
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [activeModel, setActiveModel] = useState<string>(
-    initialMode === "interpreter" ? "gemini-4-live-translate" : "gemini-4-live",
+    initialMode === "interpreter" ? "gemini-4-live-translate" : "gemini-live-1",
   )
   const [checklist, setChecklist] = useState<ChecklistItemState[]>(() =>
     createInitialChecklist(missionPreview),
@@ -325,7 +325,7 @@ export function LiveVoicePractice({
         ws.send(
           JSON.stringify({
             setup: {
-              model: `models/${tokenData.model || (sessionMode === "interpreter" ? "gemini-4-live-translate" : "gemini-4-live")}`,
+              model: `models/${tokenData.model || (sessionMode === "interpreter" ? "gemini-4-live-translate" : "gemini-live-1")}`,
             },
           }),
         )
@@ -583,10 +583,12 @@ export function LiveVoicePractice({
           <span className="tag text-primary border-primary/40">
             {activeModel === "gemini-3.8-live"
               ? "Gemini 3.8 Live"
+              : activeModel === "gemini-4-live"
+              ? "Gemini 4 Live"
               : activeModel === "gemini-4-live-translate" || liveMode === "interpreter"
               ? "Gemini 4 Live Translate"
-              : "Gemini 4 Live"}{" "}
-            · Decision 1
+              : "Gemini Live 1"}{" "}
+            · Decision 2
           </span>
         </div>
       </div>
@@ -684,12 +686,12 @@ export function LiveVoicePractice({
                     {
                       id: "conversation" as const,
                       title: "Tutor Conversacional",
-                      sub: "Gemini 4 Live · Diálogo",
+                      sub: "Gemini Live 1 · Diálogo",
                     },
                     {
                       id: "pronunciation" as const,
                       title: "Pronunciación",
-                      sub: "Gemini 4 Live · Coach fonético",
+                      sub: "Gemini Live 1 · Coach fonético",
                     },
                     {
                       id: "interpreter" as const,
@@ -704,7 +706,7 @@ export function LiveVoicePractice({
                     onClick={() => {
                       setLiveMode(modeOpt.id)
                       setActiveModel(
-                        modeOpt.id === "interpreter" ? "gemini-4-live-translate" : "gemini-4-live",
+                        modeOpt.id === "interpreter" ? "gemini-4-live-translate" : "gemini-live-1",
                       )
                     }}
                     className={`rounded-lg border p-3 text-left transition-all ${
@@ -749,7 +751,7 @@ export function LiveVoicePractice({
                 ) : (
                   <>
                     Vas a conversar por voz en tiempo real con tu tutor bilingüe de inglés. Mientras hablás,{" "}
-                    <strong>Gemini Decision 1</strong> verifica silenciosamente tus objetivos sin gastar tokens extra.
+                    <strong>Gemini Decision 2</strong> verifica silenciosamente tus objetivos sin gastar tokens extra.
                   </>
                 )}
               </p>
@@ -1052,7 +1054,7 @@ export function LiveVoicePractice({
                 </span>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Verificados automáticamente por <strong>Decision 1</strong> turno a turno.
+                Verificados automáticamente por <strong>Decision 2</strong> turno a turno.
               </p>
 
               <div className="flex flex-col gap-2.5 mt-1">
@@ -1103,7 +1105,7 @@ export function LiveVoicePractice({
           <Loader2 size={32} className="animate-spin text-primary" />
           <h2 className="font-serif text-2xl font-semibold">Generando Boletín Oral…</h2>
           <p className="text-sm text-muted-foreground max-w-md">
-            <strong>Gemini Decision 1</strong> está evaluando tu gramática, fluidez y vocabulario de la sesión.
+            <strong>Gemini Decision 2</strong> está evaluando tu gramática, fluidez y vocabulario de la sesión.
           </p>
         </div>
       )}
@@ -1117,7 +1119,7 @@ export function LiveVoicePractice({
             <div className="rounded-lg border border-border bg-card p-6 md:p-8 flex flex-col gap-6 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
                 <div>
-                  <span className="eyebrow">Boletín Oral · Gemini Decision 1</span>
+                  <span className="eyebrow">Boletín Oral · Gemini Decision 2</span>
                   <h2 className="font-serif text-3xl font-bold mt-1">
                     {finalEvaluation.overallScore.toFixed(1)}{" "}
                     <span className="text-muted-foreground text-xl">/ 3.0</span>

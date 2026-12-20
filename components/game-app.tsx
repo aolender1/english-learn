@@ -1365,7 +1365,7 @@ export function GameApp({
                           ? "Tu cuenta está pausada temporalmente por tu profesor"
                           : !user
                           ? "Disponible solo para alumnos y profesores autorizados"
-                          : "Escribí tu respuesta evaluada por Gemini Decision 1"
+                          : "Escribí tu respuesta evaluada por Gemini Decision 2"
                       }
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm font-medium transition-colors ${
                         useWriteInput
@@ -1379,7 +1379,7 @@ export function GameApp({
                   </div>
                 ) : (
                   <span className="tag text-[10px] font-mono">
-                    Respuesta abierta · Decision 1
+                    Respuesta abierta · Decision 2
                   </span>
                 )}
               </div>
@@ -1584,7 +1584,7 @@ export function GameApp({
                       <p className="text-xs leading-relaxed text-muted-foreground">
                         {isPausedStudent
                           ? "Tu profesor pausó tu acceso a ejercicios evaluados con IA. Pedile que lo reactive para responder este formato."
-                          : "La corrección automática con Gemini Decision 1 está habilitada únicamente para alumnos y profesores autorizados."}
+                          : "La corrección automática con Gemini Decision 2 está habilitada únicamente para alumnos y profesores autorizados."}
                       </p>
                     </div>
                   </div>
@@ -1702,7 +1702,7 @@ export function GameApp({
                         <p className="text-[11px] font-mono text-muted-foreground">
                           {currentEvaluation.source === "exact"
                             ? "Coincidencia exacta · 0 ms"
-                            : `Decision 1 · Confianza ${Math.round(currentEvaluation.confidence * 100)}% · ${currentEvaluation.latencyMs} ms · 0 tokens salida`}
+                            : `Decision 2 · Confianza ${Math.round(currentEvaluation.confidence * 100)}% · ${currentEvaluation.latencyMs} ms · 0 tokens salida`}
                         </p>
                       </div>
 

@@ -535,7 +535,7 @@ export function TeacherExamBuilder({
         const qaDiscarded = typeof data.qa?.rejected === "number" ? data.qa.rejected : 0
         setStatusMsg({
           text: `⚠ Se cargaron ${gotCount} de ${requested} ejercicios${
-            qaDiscarded > 0 ? ` (QA Decision-1 descartó ${qaDiscarded})` : ""
+            qaDiscarded > 0 ? ` (QA Decision-2 descartó ${qaDiscarded})` : ""
           }. Usá el botón "Completar faltantes (+${requested - gotCount})" abajo.${modelsLabel}${warnSuffix}`,
         })
       } else {
@@ -1165,7 +1165,7 @@ export function TeacherExamBuilder({
                               }
                               className="input-field text-xs py-1 min-h-8 w-36"
                             >
-                              <option value="ai_hydrogen">IA · Hydrogen 4</option>
+                              <option value="ai_hydrogen">IA · Gemini Helium</option>
                               <option value="ai_flash_lite">IA · Flash-Lite 3.5</option>
                               <option value="bank">Banco existente</option>
                               <option value="mixed">Mixto (Banco + IA)</option>
@@ -1632,8 +1632,8 @@ export function TeacherExamBuilder({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11px] text-muted-foreground">
-                Los bloques IA usan el modelo elegido (<strong>Gemini 4 Hydrogen</strong> o{" "}
-                <strong>Gemini 3.5 Flash-Lite</strong>) + QA Decision-1.
+                Los bloques IA usan el modelo elegido (<strong>Gemini Helium</strong> o{" "}
+                <strong>Gemini 3.5 Flash-Lite</strong>) + QA Decision-2.
               </span>
               <button
                 type="button"

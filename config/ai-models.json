@@ -17,8 +17,9 @@
       "id": "heavy",
       "name": "Trabajo Pesado / Lotes y Calibración",
       "description": "Generación de ejercicios abiertos y por lotes, calibración estricta de niveles MCER (Pre A1 hasta C2) y análisis gramatical con explicaciones bilingües.",
-      "primaryModel": "gemini-4-hydrogen",
+      "primaryModel": "gemini-helium",
       "fallbackModels": [
+        "gemini-4-hydrogen",
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite"
@@ -31,16 +32,19 @@
       "id": "decision",
       "name": "Evaluación Calibrada y Auditoría (Decisions API)",
       "description": "Evaluación instantánea de respuestas abiertas del alumno (gramática, categoría de error y puntaje por rúbrica) y auditoría de calidad (QA) con 0 tokens de salida.",
-      "primaryModel": "gemini-decision-1",
-      "fallbackModels": [],
+      "primaryModel": "gemini-decision-2",
+      "fallbackModels": [
+        "gemini-decision-1"
+      ],
       "envOverride": "GEMINI_DECISION_MODEL"
     },
     "live": {
       "id": "live",
       "name": "Práctica Oral en Vivo (Live API)",
       "description": "Conversaciones guiadas en tiempo real voz-a-voz con transcripción bidireccional, baja latencia y reducción de eco calibradas por nivel MCER.",
-      "primaryModel": "gemini-4-live",
+      "primaryModel": "gemini-live-1",
       "fallbackModels": [
+        "gemini-4-live",
         "gemini-3.8-live"
       ],
       "envOverride": "GEMINI_LIVE_MODEL"
@@ -52,33 +56,79 @@
       "primaryModel": "gemini-4-live-translate",
       "fallbackModels": [],
       "envOverride": "GEMINI_LIVE_TRANSLATE_MODEL"
+    },
+    "transcribe": {
+      "id": "transcribe",
+      "name": "Transcripción de Audio (Batch / Archivos)",
+      "description": "Transcripción dedicada de grabaciones y archivos de audio para Cambridge Listening y ejercicios de pronunciación.",
+      "primaryModel": "gemini-transcribe-1",
+      "fallbackModels": [
+        "gemini-3.5-transcribe"
+      ],
+      "envOverride": "GEMINI_TRANSCRIBE_MODEL"
+    },
+    "transcribeLive": {
+      "id": "transcribeLive",
+      "name": "Transcripción Streaming en Vivo (Live API)",
+      "description": "Transcripción voz-a-texto en tiempo real con resultados interinos por WebSocket para ejercicios de pronunciación y Speaking Part 1.",
+      "primaryModel": "gemini-transcribe-live-1",
+      "fallbackModels": [
+        "gemini-3.5-transcribe-live"
+      ],
+      "envOverride": "GEMINI_TRANSCRIBE_LIVE_MODEL"
     }
   },
   "models": {
+    "gemini-helium": {
+      "id": "gemini-helium",
+      "name": "Gemini Helium",
+      "tier": "heavy",
+      "role": "Modelo primario para generación avanzada de ejercicios abiertos y calibración MCER",
+      "description": "Nuevo modelo de alta velocidad y eficiencia que reemplaza a Gemini 4 Hydrogen como primario con menor consumo de tokens por el mismo precio.",
+      "contextWindow": "1M tokens",
+      "strengths": [
+        "Más rápido y eficiente en tokens que Gemini 4 Hydrogen",
+        "Razonamiento configurable (LOW/MEDIUM/HIGH/XHIGH)",
+        "Disponible en Free Tier de Google AI Studio (20 RPD)"
+      ]
+    },
     "gemini-4-hydrogen": {
       "id": "gemini-4-hydrogen",
       "name": "Gemini 4 Hydrogen",
-      "tier": "heavy",
-      "role": "Modelo primario para generación avanzada de ejercicios abiertos y calibración MCER",
-      "description": "Modelo de nueva generación Gemini 4 optimizado para velocidad, razonamiento configurable (LOW/MEDIUM/HIGH/XHIGH) y alta precisión pedagógica.",
+      "tier": "fallback",
+      "role": "Primer respaldo automático para generación avanzada y calibración MCER",
+      "description": "Modelo de respaldo de alta calidad si Gemini Helium experimenta alta demanda temporal (503/429). Suma otros 20 RPD gratis.",
       "contextWindow": "1M tokens",
       "strengths": [
         "Alta calidad pedagógica en niveles A1–C2",
         "Razonamiento configurable sin latencia innecesaria",
-        "Disponible en Free Tier de Google AI Studio"
+        "Disponible en Free Tier de Google AI Studio (20 RPD)"
+      ]
+    },
+    "gemini-decision-2": {
+      "id": "gemini-decision-2",
+      "name": "Gemini Decision 2",
+      "tier": "decision",
+      "role": "Motor primario de evaluación estructurada de respuestas abiertas y QA",
+      "description": "Modelo multimodal de nueva generación que evalúa preguntas cerradas (noul en [0,1] completo, choice y score con confianza agrupada) con 0 tokens de salida.",
+      "contextWindow": "262K tokens",
+      "strengths": [
+        "0 tokens de salida ($0.10 / 1M input en Paid Tier)",
+        "Rango completo [0, 1] y mejor calibración de confianza",
+        "10K RPD gratis en Free Tier de Google AI Studio"
       ]
     },
     "gemini-decision-1": {
       "id": "gemini-decision-1",
       "name": "Gemini Decision 1",
-      "tier": "decision",
-      "role": "Motor de evaluación estructurada de respuestas abiertas y QA",
-      "description": "Evalúa preguntas cerradas (noul/choice/score) en una sola pasada devolviendo probabilidades calibradas y confianza con 0 tokens de salida.",
+      "tier": "fallback",
+      "role": "Respaldo automático de evaluación estructurada y QA",
+      "description": "Modelo de generación previa mantenido como respaldo automático ante picos de demanda en Gemini Decision 2.",
       "contextWindow": "262K tokens",
       "strengths": [
-        "0 tokens de salida (muy económico)",
+        "0 tokens de salida",
         "Probabilidades calibradas y confianza por criterio",
-        "Clasificación paralela de múltiples dimensiones de error"
+        "10K RPD adicionales gratis en Free Tier"
       ]
     },
     "gemini-3.5-flash-lite": {
@@ -86,11 +136,11 @@
       "name": "Gemini 3.5 Flash-Lite",
       "tier": "lightweight",
       "role": "Modelo primario para trabajo liviano y explicaciones breves bajo demanda",
-      "description": "Balance óptimo de latencia mínima, alta cuota y bajo costo para tandas chicas y explicaciones puntuales al alumno.",
+      "description": "Balance óptimo de latencia mínima, alta cuota (500 RPD gratis) y bajo costo para tandas chicas y explicaciones puntuales al alumno.",
       "contextWindow": "1M tokens",
       "strengths": [
         "Ultra baja latencia",
-        "Alta tasa de peticiones por minuto (RPM)",
+        "Alta tasa de peticiones por minuto (15 RPM / 500 RPD)",
         "Formateo JSON estricto estructurado"
       ]
     },
@@ -99,7 +149,7 @@
       "name": "Gemini 3.8 Flash",
       "tier": "fallback",
       "role": "Modelo de respaldo de alto nivel para generación y calibración",
-      "description": "Respaldo automático si Gemini 4 Hydrogen experimenta alta demanda temporal (503/429).",
+      "description": "Respaldo automático adicional si Gemini Helium y Gemini 4 Hydrogen no están disponibles temporalmente.",
       "contextWindow": "1M tokens",
       "strengths": [
         "Razonamiento lingüístico sólido",
@@ -107,15 +157,28 @@
         "Explicaciones bilingües detalladas"
       ]
     },
+    "gemini-live-1": {
+      "id": "gemini-live-1",
+      "name": "Gemini Live 1",
+      "tier": "live",
+      "role": "Tutor conversacional voz-a-voz en tiempo real de última generación",
+      "description": "Nuevo modelo de diálogo en tiempo real con baja latencia, pensando opcional y disponible en Free Tier (5 RPM / 65K TPM / 20 RPD).",
+      "contextWindow": "128K tokens",
+      "strengths": [
+        "Disponible en Free Tier (20 RPD)",
+        "Baja latencia y diálogo fluido ininterrumpido",
+        "Transcripción simultánea y audio nativo multimodal"
+      ]
+    },
     "gemini-4-live": {
       "id": "gemini-4-live",
       "name": "Gemini 4 Live",
-      "tier": "live",
-      "role": "Tutor conversacional voz-a-voz en tiempo real de última generación",
-      "description": "Reemplazo directo de Gemini 3.8 Live con latencia ultrabaja (~0.39s), mejor cancelación de eco y audio nativo expresivo por WebSocket.",
+      "tier": "fallback",
+      "role": "Respaldo automático para tutoría oral en tiempo real",
+      "description": "Respaldo conversacional voz-a-voz de baja latencia si Gemini Live 1 alcanza su límite o no está disponible.",
       "contextWindow": "128K tokens",
       "strengths": [
-        "Tiempo a primer audio ~0.39s (3x más rápido)",
+        "Tiempo a primer audio ~0.39s",
         "Mejor reducción de eco para altavoces y celulares",
         "Transcripción simultánea y audio nativo multimodal"
       ]
@@ -137,13 +200,39 @@
       "id": "gemini-3.8-live",
       "name": "Gemini 3.8 Live",
       "tier": "fallback",
-      "role": "Respaldo automático para tutoría oral en tiempo real",
-      "description": "Modelo multimodal bidireccional por WebSocket utilizado como respaldo si Gemini 4 Live no está disponible temporalmente.",
+      "role": "Respaldo secundario para tutoría oral en tiempo real",
+      "description": "Modelo multimodal bidireccional por WebSocket utilizado como último respaldo de la cadena Live.",
       "contextWindow": "128K tokens",
       "strengths": [
         "Voz bidireccional en tiempo real (PCM 16kHz / 24kHz)",
         "Transcripción simultánea del alumno y del tutor",
         "Audio proactivo y diálogo expresivo natural"
+      ]
+    },
+    "gemini-transcribe-1": {
+      "id": "gemini-transcribe-1",
+      "name": "Gemini Transcribe 1",
+      "tier": "transcribe",
+      "role": "Transcripción dedicada de archivos y grabaciones de audio",
+      "description": "Modelo especializado voz-a-texto (hasta 8h, 93 idiomas, diarización multi-hablante y vocabulario personalizado) ideal para Cambridge Listening y fallback de pronunciación.",
+      "contextWindow": "1M tokens",
+      "strengths": [
+        "300 RPD gratis (30 RPM / 100K TPM)",
+        "Soporta vocabulario personalizado (hasta 1.000 términos)",
+        "Diarización multi-hablante para diálogos Cambridge"
+      ]
+    },
+    "gemini-transcribe-live-1": {
+      "id": "gemini-transcribe-live-1",
+      "name": "Gemini Transcribe Live 1",
+      "tier": "transcribeLive",
+      "role": "Transcripción streaming voz-a-texto en tiempo real por WebSocket",
+      "description": "Modelo ultra rápido de subtítulos interinos y transcripción final en tiempo real con RPM/RPD ilimitados (50K TPM en Free Tier) para Pronunciación y Speaking Part 1.",
+      "contextWindow": "32K tokens",
+      "strengths": [
+        "RPM y RPD ilimitados en Free Tier (50K TPM)",
+        "Funciona en todos los navegadores (reemplaza Web Speech API)",
+        "Soporta custom_vocabulary y transcripción interina palabra por palabra"
       ]
     }
   }

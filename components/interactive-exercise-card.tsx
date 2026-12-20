@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Check, Mic, MicOff, RotateCcw, Sparkles, Volume2, X } from "lucide-react"
+import { Check, Loader2, Mic, MicOff, RotateCcw, Sparkles, Volume2, X } from "lucide-react"
 import { playPronunciation } from "@/lib/dictionary"
+import { extractCustomVocabulary, useLiveTranscribe } from "@/lib/use-live-transcribe"
 import {
   shuffleScrambleTokens,
   type MatchPairItem,
@@ -330,17 +331,6 @@ export function WordScrambleExercise({
 /* ============================================================================
  * 3. PRONUNCIATION TRAINER EXERCISE
  * ========================================================================== */
-type BrowserSpeechRecognition = {
-  lang: string
-  interimResults: boolean
-  maxAlternatives: number
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onerror: ((ev: { error?: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-}
-
 function wordOverlapScore(spoken: string, target: string): number {
   const sWords = normalizeSentenceForCompare(spoken).split(" ").filter(Boolean)
   const tWords = normalizeSentenceForCompare(target).split(" ").filter(Boolean)
@@ -373,61 +363,56 @@ export function PronunciationExercise({
   const focusSound = payload?.focusSound
   const slowTipsEs = payload?.slowTipsEs ?? question.hint
 
-  const [listening, setListening] = useState(false)
   const [heardText, setHeardText] = useState("")
-  const [speechUnsupported, setSpeechUnsupported] = useState(false)
   const [matchRatio, setMatchRatio] = useState<number | null>(null)
+  const transcribe = useLiveTranscribe({ enableAi: canUseAi, languageCodes: ["en-US"] })
+
+  const vocabBias = useMemo(
+    () => extractCustomVocabulary([targetPhrase, question.word ?? ""]),
+    [targetPhrase, question.word],
+  )
 
   useEffect(() => {
-    setListening(false)
     setHeardText("")
     setMatchRatio(null)
-    if (typeof window !== "undefined") {
-      const win = window as unknown as Record<string, unknown>
-      const hasSR = Boolean(win.SpeechRecognition || win.webkitSpeechRecognition)
-      setSpeechUnsupported(!hasSR)
-    }
+    transcribe.clearError()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [question.id])
 
-  function startSpeechCheck() {
-    if (answered || listening || typeof window === "undefined") return
-    const win = window as unknown as {
-      SpeechRecognition?: new () => BrowserSpeechRecognition
-      webkitSpeechRecognition?: new () => BrowserSpeechRecognition
-    }
-    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition
-    if (!Ctor) {
-      setSpeechUnsupported(true)
+  function toggleSpeechCheck() {
+    if (answered) return
+    if (transcribe.listening) {
+      transcribe.stop()
       return
     }
-
-    const rec = new Ctor()
-    rec.lang = "en-US"
-    rec.interimResults = false
-    rec.maxAlternatives = 2
-    setListening(true)
     setHeardText("")
-
-    rec.onresult = (ev) => {
-      const transcript = ev.results?.[0]?.[0]?.transcript ?? ""
-      setHeardText(transcript)
-      const ratio = wordOverlapScore(transcript, targetPhrase)
-      setMatchRatio(ratio)
-      setListening(false)
-      onComplete({
-        isCorrect: ratio >= 0.65,
-        selectedAnswer: transcript || "(sin audio reconocido)",
-        correctAnswer: targetPhrase,
-      })
-    }
-    rec.onerror = () => {
-      setListening(false)
-    }
-    rec.onend = () => {
-      setListening(false)
-    }
-    rec.start()
+    setMatchRatio(null)
+    void transcribe.start({
+      customVocabulary: vocabBias,
+      onFinal: (transcript) => {
+        setHeardText(transcript)
+        const ratio = wordOverlapScore(transcript, targetPhrase)
+        setMatchRatio(ratio)
+        onComplete({
+          isCorrect: ratio >= 0.65,
+          selectedAnswer: transcript || "(sin audio reconocido)",
+          correctAnswer: targetPhrase,
+        })
+      },
+    })
   }
+
+  const canRecord = canUseAi || transcribe.hasBrowserSpeech
+  const engineBadge =
+    transcribe.engine === "live"
+      ? "Gemini Transcribe Live 1"
+      : transcribe.engine === "batch"
+      ? "Gemini Transcribe 1"
+      : transcribe.engine === "browser"
+      ? "Navegador"
+      : canUseAi
+      ? "Gemini Transcribe Live 1"
+      : "Navegador"
 
   return (
     <div className="flex flex-col gap-4">
@@ -474,48 +459,70 @@ export function PronunciationExercise({
       </div>
 
       {!answered && (
-        <div className="flex flex-wrap items-center gap-3">
-          {!speechUnsupported && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {canRecord && (
+              <button
+                type="button"
+                onClick={toggleSpeechCheck}
+                disabled={transcribe.processing}
+                className={isKids ? "kids-btn-primary" : "button-primary"}
+              >
+                {transcribe.processing ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" /> Procesando…
+                  </>
+                ) : transcribe.listening ? (
+                  <>
+                    <MicOff size={16} className="animate-pulse" /> Detener y evaluar
+                  </>
+                ) : (
+                  <>
+                    <Mic size={16} /> Probar mi pronunciación
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={startSpeechCheck}
-              disabled={listening}
-              className={isKids ? "kids-btn-primary" : "button-primary"}
+              onClick={() =>
+                onComplete({
+                  isCorrect: true,
+                  selectedAnswer: "Practicado en voz alta",
+                  correctAnswer: targetPhrase,
+                })
+              }
+              className="button-secondary text-xs"
             >
-              {listening ? (
-                <>
-                  <MicOff size={16} className="animate-pulse" /> Escuchando… hablá ahora
-                </>
-              ) : (
-                <>
-                  <Mic size={16} /> Probar mi pronunciación
-                </>
-              )}
+              <Check size={14} /> Ya lo repetí en voz alta
             </button>
+
+            {canUseAi && onOpenLivePronunciation && (
+              <button
+                type="button"
+                onClick={() => onOpenLivePronunciation(targetPhrase)}
+                className="button-secondary text-xs border-primary/40 text-primary"
+              >
+                <Sparkles size={14} /> Coach con Gemini Live 1
+              </button>
+            )}
+          </div>
+
+          {(transcribe.listening || transcribe.processing) && (
+            <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="h-2 w-2 rounded-full bg-primary animate-pulse shrink-0" />
+                <span className="truncate italic text-foreground">
+                  {transcribe.interimText || "Escuchando tu voz en vivo…"}
+                </span>
+              </div>
+              <span className="font-mono text-[10px] text-primary shrink-0">{engineBadge}</span>
+            </div>
           )}
 
-          <button
-            type="button"
-            onClick={() =>
-              onComplete({
-                isCorrect: true,
-                selectedAnswer: "Practicado en voz alta",
-                correctAnswer: targetPhrase,
-              })
-            }
-            className="button-secondary text-xs"
-          >
-            <Check size={14} /> Ya lo repetí en voz alta
-          </button>
-
-          {canUseAi && onOpenLivePronunciation && (
-            <button
-              type="button"
-              onClick={() => onOpenLivePronunciation(targetPhrase)}
-              className="button-secondary text-xs border-primary/40 text-primary"
-            >
-              <Sparkles size={14} /> Coach con Gemini 4 Live
-            </button>
+          {transcribe.error && (
+            <p className="text-xs text-amber-700">{transcribe.error}</p>
           )}
         </div>
       )}

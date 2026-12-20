@@ -216,7 +216,7 @@ export function CambridgeWritingCard({
             ) : (
               <div className="text-xs text-muted-foreground flex items-center gap-2 border border-border rounded px-3 py-2 bg-secondary/30">
                 <Lock size={13} />
-                Iniciá sesión como alumno habilitado para corregir tu Writing con IA Decision-1.
+                Iniciá sesión como alumno habilitado para corregir tu Writing con IA Decision-2.
               </div>
             )}
           </div>

@@ -269,7 +269,7 @@ export function TeacherMediaPicker({
         {/* Tab Switcher */}
         <div className="flex flex-wrap gap-1 border border-border bg-secondary/60 p-1 rounded">
           {[
-            { id: "auto", label: "Auto IA (KLIPY + Decision 1)" },
+            { id: "auto", label: "Auto IA (KLIPY + Decision 2)" },
             { id: "klipy", label: "Buscar KLIPY" },
             { id: "noto", label: "Noto Animados (Gratis)" },
             { id: "custom", label: "URL externa" },
@@ -302,7 +302,7 @@ export function TeacherMediaPicker({
         {tab === "auto" && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Busca hasta 4 candidatos en KLIPY y usa <strong>gemini-decision-1</strong> (multimodal, 0 tokens de salida) para elegir el más claro y seguro para clase, guardándolo en caché por concepto.
+              Busca hasta 4 candidatos en KLIPY y usa <strong>gemini-decision-2</strong> (multimodal, 0 tokens de salida) para elegir el más claro y seguro para clase, guardándolo en caché por concepto.
             </p>
             <form onSubmit={runAutoCurate} className="flex flex-col gap-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -323,7 +323,7 @@ export function TeacherMediaPicker({
                     onChange={(e) => setPreferProvider(e.target.value as "klipy" | "auto")}
                     className="input-field text-sm"
                   >
-                    <option value="klipy">KLIPY GIF + Decision 1</option>
+                    <option value="klipy">KLIPY GIF + Decision 2</option>
                     <option value="auto">Auto (Noto gratis o KLIPY)</option>
                   </select>
                 </label>
@@ -335,7 +335,7 @@ export function TeacherMediaPicker({
                   </>
                 ) : (
                   <>
-                    <Sparkles size={14} /> Buscar y validar con Decision 1
+                    <Sparkles size={14} /> Buscar y validar con Decision 2
                   </>
                 )}
               </button>
