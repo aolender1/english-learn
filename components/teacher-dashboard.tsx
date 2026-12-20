@@ -355,6 +355,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [movingTopic, setMovingTopic] = useState<TopicItem | null>(null)
   const [moveTargetLevel, setMoveTargetLevel] = useState<CefrLevel>("a1-movers")
   const [topicFormTab, setTopicFormTab] = useState<"general" | "theory">("general")
+  const [generatingTheory, setGeneratingTheory] = useState(false)
   const [topicForm, setTopicForm] = useState({
     title: "",
     slug: "",
@@ -830,6 +831,55 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   }
 
   // Topic actions
+  async function generateTopicTheoryWithAi() {
+    if (!topicForm.title.trim()) {
+      setMessage({ text: "Primero escribí el título del tema.", error: true })
+      return
+    }
+    setGeneratingTheory(true)
+    setMessage(null)
+    try {
+      const res = await fetch("/api/teacher/topics/generate-theory", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: editingTopic?.id,
+          slug: topicForm.slug.trim() || editingTopic?.slug,
+          level: topicForm.level,
+          title: topicForm.title.trim(),
+          description: topicForm.description.trim(),
+          focus: topicForm.focus.trim(),
+          save: false,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.theory) {
+        throw new Error(data.error ?? "No se pudo generar la teoría.")
+      }
+      const th = data.theory as TopicTheoryData
+      setTopicForm((prev) => ({
+        ...prev,
+        concept: th.concept ?? prev.concept,
+        formula: Array.isArray(th.formula) && th.formula.length > 0 ? th.formula : prev.formula,
+        examples: Array.isArray(th.examples) && th.examples.length > 0 ? th.examples : prev.examples,
+        tips: Array.isArray(th.tips) && th.tips.length > 0 ? th.tips : prev.tips,
+        keyWords: Array.isArray(th.keyWords) ? th.keyWords.join(", ") : prev.keyWords,
+      }))
+      setMessage({
+        text: `✓ Teoría generada con ${data.modelUsed ?? "gemini-helium"}${
+          data.qa?.passed ? " (QA Decision-2 aprobado)" : " (revisar antes de guardar)"
+        }. Revisala y hacé clic en Guardar.`,
+      })
+    } catch (err) {
+      setMessage({
+        text: err instanceof Error ? err.message : "Error generando teoría con IA.",
+        error: true,
+      })
+    } finally {
+      setGeneratingTheory(false)
+    }
+  }
+
   async function saveTopic(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true)
@@ -2877,6 +2927,26 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                     </div>
                   ) : (
                     <div className="flex flex-col gap-6 animate-in fade-in">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3.5">
+                        <div className="text-xs">
+                          <p className="font-semibold text-primary">Generación inteligente de teoría</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            Genera explicación, reglas, ejemplos cotidianos y tips calibrados al nivel CEFR (bilingüe real en Kids, 100% inglés en B1+–C2).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={generatingTheory}
+                          onClick={() => void generateTopicTheoryWithAi()}
+                          className="button-primary py-1.5 px-3 text-xs flex items-center gap-1.5 shrink-0"
+                        >
+                          <Sparkles size={13} className={generatingTheory ? "animate-pulse" : ""} />
+                          {generatingTheory
+                            ? "Generando teoría…"
+                            : "Regenerar teoría con IA (Gemini Helium)"}
+                        </button>
+                      </div>
+
                       {/* Subtitle / Concept */}
                       <div className="flex flex-col gap-1.5 border border-border p-4 rounded-lg bg-secondary/20">
                         <span className="text-xs font-bold uppercase tracking-wider text-primary">

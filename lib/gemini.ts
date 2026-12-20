@@ -16,7 +16,7 @@ import {
 } from "./exercise-payloads"
 import { auditGeneratedExercises } from "./gemini-decisions"
 import type { CefrLevel } from "./question-bank"
-import { getDefaultTopicTheoryData, type TopicDef } from "./topics"
+import { getDefaultTopicTheoryData, type TopicDef, type TopicTheoryData } from "./topics"
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -146,10 +146,10 @@ const LEVEL_PROFILES: Record<
   "a1-movers": {
     name: "A1 Movers",
     ageGroup: "Primary students (ages 8-10), elementary",
-    sentenceLength: "SHORT (6 to 10 words)",
-    maxWords: 10,
+    sentenceLength: "SHORT (5 to 9 words)",
+    maxWords: 9,
     syntaxRules:
-      "Keep sentences concise (6 to 10 words). Use simple daily activities (school, sports, hobbies, home). Simple time markers (yesterday, now, on Sundays). Only simple connectors like 'and' or 'but'.",
+      "STRICT A1 CAP: Keep sentences short (5 to 9 words max). Use ONLY elementary A1 vocabulary (family, school, sports, hobbies, home, food, weather, town). Simple time markers (yesterday, now, every day). Only 'and', 'but', or 'or' — NEVER subordinate clauses or B1/B2 vocabulary.",
     sampleSentences: [
       "Yesterday, Tom ______ football in the park. (played / play / plays / playing)",
       "She usually ______ orange juice for breakfast. (drinks / is drinking / drink / drinking)",
@@ -308,15 +308,21 @@ function buildLanguagePolicyBlock(levelId: CefrLevel): string {
 
 function buildRealismAndLevelBlock(levelId: CefrLevel, levelCode: string): string {
   const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
-  const kidsCap =
+  const vocabCeiling =
     levelId === "pre-a1-starters"
-      ? `\n- PRE A1 STARTERS HARD CAP: Every single sentence MUST be ultra-short and simple (strictly 4 to 7 words max). NEVER write long compound clauses or 10+ word sentences.`
-      : ""
+      ? `\n- PRE A1 STARTERS HARD CAP: Strictly 4 to 7 words per sentence. Use ONLY ultra-basic concrete words (family, pets, colors, toys, school, food, home). NEVER write compound clauses or words above Pre A1.`
+      : levelId === "a1-movers"
+      ? `\n- A1 MOVERS HARD CAP: Strictly 5 to 9 words per sentence. Use ONLY elementary A1 vocabulary (daily routine, hobbies, weather, town, sports, food, school). NEVER use B1/B2 words or complex subordinate clauses.`
+      : levelId === "a2-flyers" || levelId === "a2-key"
+      ? `\n- A2 VOCABULARY CEILING: 6 to 13 words. Keep vocabulary practical and concrete (shopping, travel, school, work basics, free time). Avoid C1 idioms or academic vocabulary.`
+      : levelId === "b1-preliminary" || levelId === "b1-plus"
+      ? `\n- B1 VOCABULARY TARGET: Natural intermediate English (work, travel, technology, friendships, plans, opinions). 8 to 18 words with clear real-world context.`
+      : `\n- B2–C2 VOCABULARY TARGET: Rich, idiomatic, upper-intermediate to mastery English (workplace, culture, media, debates, nuanced collocations). Avoid overly simplistic A1 filler sentences.`
   return `\nQUALITY & REALISM RULES (MANDATORY):
 - Realistic Context: Every sentence MUST reflect a plausible, modern, real-life situation (e.g., ordering coffee, talking to a coworker, texting a friend, traveling, shopping — or realistic everyday family, school, pets, and hobbies for young learners).
 - Avoid "Textbook" Nonsense: Do NOT generate absurd, surreal, or unnatural sentences (e.g., "The purple elephant drinks milk on Tuesday" or "An elephant is under the table"). Every scenario must make logical real-world sense.
 - Self-Contained Meaning: Each sentence must contain enough clear context so the learner understands why the word or grammar structure is used without needing extra explanation.
-- Strict CEFR Level & Length: Adapt vocabulary and grammar strictly to CEFR ${levelCode} (${profile.name}) — ${profile.sentenceLength} (max ${profile.maxWords} words). ${profile.syntaxRules}${kidsCap}\n`
+- Strict CEFR Level & Length: Adapt vocabulary and grammar strictly to CEFR ${levelCode} (${profile.name}) — ${profile.sentenceLength} (max ${profile.maxWords} words). ${profile.syntaxRules}${vocabCeiling}\n`
 }
 
 function buildMultipleChoicePrompt(
@@ -1580,9 +1586,19 @@ function validateMultipleChoiceExercises(raw: unknown, levelId?: CefrLevel): Gen
     })
   }
 
-  if (levelId === "pre-a1-starters" && results.length > 0) {
-    const shortItems = results.filter((r) => countSentenceWords(r.prompt) <= 10)
-    if (shortItems.length > 0) return shortItems
+  if (levelId && results.length > 0) {
+    const mcCap =
+      levelId === "pre-a1-starters"
+        ? 9
+        : levelId === "a1-movers"
+        ? 12
+        : levelId === "a2-flyers" || levelId === "a2-key"
+        ? 16
+        : 0
+    if (mcCap > 0) {
+      const shortItems = results.filter((r) => countSentenceWords(r.prompt) <= mcCap)
+      if (shortItems.length > 0) return shortItems
+    }
   }
 
   return results
@@ -1795,9 +1811,19 @@ function validateWordScrambleExercises(raw: unknown, levelId?: CefrLevel): Gener
     })
   }
 
-  if (levelId === "pre-a1-starters" && collected.length > 0) {
-    const shortItems = collected.filter((c) => c.tokenCount <= 8).map((c) => c.item)
-    if (shortItems.length > 0) return shortItems
+  if (levelId && collected.length > 0) {
+    const tokenCap =
+      levelId === "pre-a1-starters"
+        ? 8
+        : levelId === "a1-movers"
+        ? 10
+        : levelId === "a2-flyers" || levelId === "a2-key"
+        ? 13
+        : 0
+    if (tokenCap > 0) {
+      const shortItems = collected.filter((c) => c.tokenCount <= tokenCap).map((c) => c.item)
+      if (shortItems.length > 0) return shortItems
+    }
   }
 
   return collected.map((c) => c.item)
@@ -2845,4 +2871,201 @@ Write a concise, clear explanation in Spanish (2 to 4 short sentences max, plain
   })
 
   return { explanation: result, modelUsed }
+}
+
+function getTopicTheorySchema() {
+  return {
+    type: "OBJECT",
+    properties: {
+      concept: { type: "STRING" },
+      formula: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            label: { type: "STRING" },
+            text: { type: "STRING" },
+          },
+          required: ["label", "text"],
+        },
+      },
+      examples: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            en: { type: "STRING" },
+            es: { type: "STRING" },
+            tip: { type: "STRING" },
+          },
+          required: ["en", "es", "tip"],
+        },
+      },
+      tips: { type: "ARRAY", items: { type: "STRING" } },
+      keyWords: { type: "ARRAY", items: { type: "STRING" } },
+    },
+    required: ["concept", "formula", "examples", "tips", "keyWords"],
+  } as const
+}
+
+function validateGeneratedTopicTheory(raw: unknown, levelId: CefrLevel): TopicTheoryData {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Topic theory response is not a JSON object")
+  }
+  const obj = raw as Record<string, unknown>
+  const concept = typeof obj.concept === "string" ? obj.concept.trim() : ""
+  if (concept.length < 25) {
+    throw new Error("Generated theory concept is too short")
+  }
+
+  const band = getLanguagePolicy(levelId)
+  if (band === "kids") {
+    const marker = "En español:"
+    const idx = concept.indexOf(marker)
+    if (idx === -1) {
+      throw new Error("Kids theory concept must include '🇪🇸 En español:' section")
+    }
+    const enPart = concept.slice(0, idx).replace(/🇪🇸/g, "").trim().toLowerCase()
+    const esPart = concept.slice(idx + marker.length).trim().toLowerCase()
+    if (esPart.length < 15) {
+      throw new Error("Kids Spanish explanation is too short")
+    }
+    // Guard against untranslated duplicate English text inside Spanish half
+    if (enPart.includes(esPart) || esPart.includes(enPart.slice(0, Math.min(40, enPart.length)))) {
+      if (enPart.length > 25 && esPart.length > 25) {
+        throw new Error("Kids Spanish explanation duplicated English text")
+      }
+    }
+  }
+
+  const formula = Array.isArray(obj.formula)
+    ? obj.formula
+        .map((f) => {
+          const rec = f as Record<string, unknown>
+          return {
+            label: typeof rec?.label === "string" ? rec.label.trim() : "",
+            text: typeof rec?.text === "string" ? rec.text.trim() : "",
+          }
+        })
+        .filter((f) => f.label.length > 0 && f.text.length > 0)
+        .slice(0, 6)
+    : []
+  if (formula.length < 2) {
+    throw new Error("Generated theory must include at least 2 grammar formula items")
+  }
+
+  const examples = Array.isArray(obj.examples)
+    ? obj.examples
+        .map((e) => {
+          const rec = e as Record<string, unknown>
+          return {
+            en: typeof rec?.en === "string" ? rec.en.trim() : "",
+            es: typeof rec?.es === "string" ? rec.es.trim() : "",
+            tip: typeof rec?.tip === "string" ? rec.tip.trim() : undefined,
+          }
+        })
+        .filter(
+          (e) =>
+            e.en.length > 5 &&
+            e.es.length > 5 &&
+            !e.en.toLowerCase().startsWith("practise ") &&
+            !e.es.toLowerCase().includes("ejemplo contextualizado"),
+        )
+        .slice(0, 5)
+    : []
+  if (examples.length < 3) {
+    throw new Error("Generated theory must include at least 3 valid realistic examples")
+  }
+
+  const tips = Array.isArray(obj.tips)
+    ? obj.tips.map((t) => String(t ?? "").trim()).filter((t) => t.length > 10).slice(0, 5)
+    : []
+  if (tips.length < 2) {
+    throw new Error("Generated theory must include at least 2 practical tips")
+  }
+
+  const keyWords = Array.isArray(obj.keyWords)
+    ? Array.from(
+        new Set(
+          obj.keyWords
+            .map((k) => String(k ?? "").trim())
+            .filter((k) => k.length > 0 && k.length <= 40),
+        ),
+      ).slice(0, 12)
+    : []
+
+  return {
+    concept,
+    formula,
+    examples,
+    tips,
+    keyWords,
+  }
+}
+
+/**
+ * Generates rich, CEFR-calibrated, realistic grammar theory for a topic
+ * following the 3 Wordshift language bands (Kids bilingual, Transition EN+ES examples, Immersion EN).
+ */
+export async function generateTopicTheory(
+  topic: TopicDef,
+  levelId: CefrLevel,
+  options?: { tier?: ExerciseGenTier; preferredModels?: string[] },
+): Promise<{ theory: TopicTheoryData; modelUsed: string }> {
+  const profile = LEVEL_PROFILES[levelId] ?? LEVEL_PROFILES["pre-a1-starters"]
+  const band = getLanguagePolicy(levelId)
+  const modelsToTry =
+    options?.preferredModels && options.preferredModels.length > 0
+      ? options.preferredModels
+      : resolveModelChain(options?.tier ?? "heavy")
+
+  const bandRules =
+    band === "kids"
+      ? `LANGUAGE BAND — YOUNG LEARNERS (BILINGUAL, REAL SPANISH!):
+- "concept": Write 1-2 short, simple sentences in English, followed EXACTLY by " 🇪🇸 En español: " and then 1-2 warm, crystal-clear sentences translated/explained in GENUINE SPANISH (NEVER copy or leave English words in the Spanish explanation except quoted target grammar words like 'get', 'am', 'is', 'are').
+- "formula": 3 to 4 concise rules with short bilingual/Spanish-friendly labels (e.g. "USO", "AFIRMATIVO", "EJEMPLO", "NEGATIVO"). Keep text crisp and child-friendly.
+- "examples": 3 to 4 VERY realistic everyday examples matching ${profile.sentenceLength}. Each has "en" (short natural English), "es" (natural Spanish translation — never English!), and "tip" (1 concise helpful tip in Spanish).
+- "tips": 3 friendly, concrete study tips in Spanish (max 18 words each) warning against common Spanish-speaker mistakes.
+- "keyWords": 6 to 8 high-frequency concrete English words from the topic.`
+      : band === "transition"
+      ? `LANGUAGE BAND — TRANSITION (${profile.name} — CLEAR ENGLISH + SPANISH TRANSLATIONS IN EXAMPLES):
+- "concept": 2 to 3 crisp, clear sentences in English explaining what the structure means and when native speakers use it in real life (no Spanish needed in concept).
+- "formula": 3 to 5 clear grammar patterns in English (e.g. "Affirmative", "Negative", "Question", "Common Marker").
+- "examples": 3 to 4 authentic modern real-life examples (${profile.sentenceLength}). Each has "en" (natural English), "es" (accurate Spanish translation for comprehension support), and "tip" (1 concise tip in English explaining why this form is used).
+- "tips": 3 practical tips in English covering common mistakes (especially ones Spanish speakers make) and exam clues.
+- "keyWords": 6 to 10 key English words, markers, or verb patterns for this topic.`
+      : `LANGUAGE BAND — IMMERSION (${profile.name} — 100% ENGLISH THEORY):
+- "concept": 2 to 3 precise, natural sentences STRICTLY IN ENGLISH explaining nuance, register, and real-life usage.
+- "formula": 3 to 5 concise structural formulas/patterns STRICTLY IN ENGLISH.
+- "examples": 3 to 4 sophisticated, authentic modern examples (workplace, travel, media, everyday adult life, ${profile.sentenceLength}). Each has "en" (natural English), "es" (accurate Spanish translation as reference gloss), and "tip" (concise analytical note STRICTLY IN ENGLISH).
+- "tips": 3 concise Cambridge-level tips STRICTLY IN ENGLISH covering pitfalls, register, and nuances.
+- "keyWords": 6 to 10 key English collocations, connectors, or pattern terms.`
+
+  const prompt = `You are a master Cambridge English curriculum author writing the interactive Topic Overview & Theory card for Wordshift.
+
+TOPIC: "${topic.title}"
+LEVEL: ${profile.name} (${levelId}) — ${profile.ageGroup}
+DESCRIPTION: "${topic.description || ""}"
+FOCUS: "${topic.focus || ""}"
+
+${bandRules}
+
+QUALITY RULES (MANDATORY):
+- Real-life contexts ONLY (school, family, home, pets for kids; coffee shops, work, travel, friends, texting for teens/adults).
+- NEVER write absurd textbook nonsense (no purple elephants, no surreal scenarios).
+- NEVER write generic filler like "Practise X with everyday English" or "Ejemplo contextualizado según el nivel correspondiente".
+- Strictly respect ${profile.sentenceLength} (max ${profile.maxWords} words) for every example sentence "en".
+- Return ONLY a valid JSON object matching the schema.`
+
+  const { result, modelUsed } = await callWithFallback(modelsToTry, async (model, { timeoutMs }) => {
+    const raw = await callGemini(prompt, model, {
+      schema: getTopicTheorySchema(),
+      temperature: 0.35,
+      thinkingLevel: "LOW",
+      timeoutMs,
+    })
+    return validateGeneratedTopicTheory(raw, levelId)
+  })
+
+  return { theory: result, modelUsed }
 }

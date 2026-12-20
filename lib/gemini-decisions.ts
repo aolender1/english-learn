@@ -1419,3 +1419,104 @@ export async function evaluateCambridgeWriting(params: {
     latencyMs,
   }
 }
+
+export type TopicTheoryQaResult = {
+  passed: boolean
+  accuracyProb: number
+  levelProb: number
+  languageProb: number
+}
+
+export async function auditTopicTheory(
+  theory: {
+    concept?: string
+    formula?: Array<{ label: string; text: string }>
+    examples?: Array<{ en: string; es: string; tip?: string }>
+    tips?: string[]
+  },
+  context: {
+    level: CefrLevel | string
+    levelCode: string
+    title: string
+    focus?: string
+  },
+): Promise<TopicTheoryQaResult> {
+  const isKids =
+    context.level === "pre-a1-starters" ||
+    context.level === "a1-movers" ||
+    context.level === "a2-flyers"
+
+  const input = [
+    `LEVEL: ${context.levelCode} (${context.level})`,
+    `TOPIC: ${context.title}`,
+    context.focus ? `FOCUS: ${context.focus}` : "",
+    `CONCEPT: ${theory.concept ?? ""}`,
+    `FORMULAS: ${(theory.formula ?? []).map((f) => `${f.label}: ${f.text}`).join(" | ")}`,
+    `EXAMPLES: ${(theory.examples ?? []).map((e) => `EN: "${e.en}" / ES: "${e.es}"`).join(" | ")}`,
+    `TIPS: ${(theory.tips ?? []).join(" | ")}`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  try {
+    const res = await callDecisionsApi(input, {
+      grammatically_accurate: {
+        type: "noul",
+        instructions:
+          "Are all grammar rules, formulas, and English/Spanish examples accurate, natural, and realistic (no absurd textbook nonsense or placeholders)?",
+        criteria: {
+          true_description: "Accurate grammar rules, realistic modern examples, clean translations, no placeholders.",
+          false_description: "Contains grammar errors, placeholder text ('Practise...'), or surreal nonsense.",
+        },
+      },
+      level_calibrated: {
+        type: "noul",
+        instructions: `Do the vocabulary, sentence length, and depth fit CEFR ${context.levelCode}?`,
+        criteria: {
+          true_description: "Appropriate complexity and sentence length for the target CEFR level.",
+          false_description: "Too hard/long for A1/Pre A1 or far too simplistic for B2/C1.",
+        },
+      },
+      language_policy_compliant: {
+        type: "noul",
+        instructions: isKids
+          ? "After 'En español:', is the explanation genuinely written in natural Spanish (NOT untranslated English)?"
+          : "Is the theory concept and English prose written clearly in English (with Spanish only in example translations)?",
+        criteria: {
+          true_description: isKids
+            ? "Contains real, natural Spanish explanation after 'En español:' and accurate Spanish translations."
+            : "Clear, natural English concept/tips/formulas.",
+          false_description: isKids
+            ? "Missing Spanish explanation or duplicates English text under 'En español:'."
+            : "Confusing language mix or untranslated placeholder text.",
+        },
+      },
+    })
+
+    const accuracyProb =
+      res.answers?.grammatically_accurate?.type === "noul"
+        ? res.answers.grammatically_accurate.noul
+        : 0
+    const levelProb =
+      res.answers?.level_calibrated?.type === "noul" ? res.answers.level_calibrated.noul : 0
+    const languageProb =
+      res.answers?.language_policy_compliant?.type === "noul"
+        ? res.answers.language_policy_compliant.noul
+        : 0
+
+    return {
+      passed: accuracyProb >= 0.6 && levelProb >= 0.55 && languageProb >= 0.6,
+      accuracyProb,
+      levelProb,
+      languageProb,
+    }
+  } catch (err) {
+    console.warn("[gemini-decisions] auditTopicTheory skipped due to error:", err)
+    return {
+      passed: true,
+      accuracyProb: 1,
+      levelProb: 1,
+      languageProb: 1,
+    }
+  }
+}

@@ -1873,28 +1873,28 @@ export function getDefaultTopicTheoryData(topic: TopicDef, level: CefrLevel): To
   }
 
   // -------------------------------------------------------------------------
-  // 13. SMART BILINGUAL GENERATOR FOR ALL OTHER YOUNG LEARNERS TOPICS
+  // 13. SMART BILINGUAL FALLBACK FOR YOUNG LEARNERS TOPICS (no untranslated duplication)
   // -------------------------------------------------------------------------
   if (isYoungLearner) {
     return {
-      concept: `${topic.title}: ${topic.description || "Learn and practise this fundamental English topic."} 🇪🇸 En español: ${topic.description || "Aprende y practica este tema paso a paso con explicaciones sencillas y ejemplos para principiantes."}`,
+      concept: `${topic.title}: ${topic.description || "Learn and practise this core English structure."} 🇪🇸 En español: Aprende y practica este tema paso a paso con oraciones cortas y situaciones cotidianas.`,
       formula: [
-        { label: "REGLA PRINCIPAL / MAIN RULE", text: topic.focus || "Aprende la estructura básica y practica con oraciones cortas." },
-        { label: "USO Y CONTEXTO", text: "Usa palabras y vocabulario cotidiano adecuado para el nivel " + level.toUpperCase() },
+        { label: "MAIN RULE / REGLA", text: topic.focus || "Usa oraciones cortas y claras siguiendo la estructura del tema." },
+        { label: "LEVEL", text: `Vocabulario y frases simples adecuadas para ${level.toUpperCase()}.` },
       ],
       examples: [
         {
-          en: `Practise ${topic.title} with everyday English.`,
-          es: `Practica ${topic.title} con oraciones sencillas y claras en español.`,
-          tip: "Presta atención al sujeto y al orden de las palabras.",
+          en: "Look at the topic rules above and listen to the examples.",
+          es: "Observá las reglas del tema y prestá atención al orden de las palabras.",
+          tip: "Repetí en voz alta para recordar mejor cada estructura.",
         },
       ],
       tips: [
-        "🇪🇸 Lee la oración completa con atención antes de elegir tu respuesta.",
-        "🇪🇸 Si te equivocas, lee la explicación en español para entender la regla.",
-        "🇪🇸 ¡La práctica diaria te ayudará a ganar confianza en inglés!",
+        "🇪🇸 Leé la oración completa con atención antes de elegir tu respuesta.",
+        "🇪🇸 Si te equivocás, leé la explicación para entender el porqué.",
+        "🇪🇸 ¡La práctica diaria te ayuda a ganar confianza en inglés!",
       ],
-      keyWords: ["practice", "english", "learn", "words", "sentence", "grammar", "easy"],
+      keyWords: ["practice", "english", "words", "sentence", "grammar"],
     }
   }
 
@@ -1902,23 +1902,23 @@ export function getDefaultTopicTheoryData(topic: TopicDef, level: CefrLevel): To
   // 14. DEFAULT PEDAGOGICAL BREAKDOWN (HIGHER LEVELS B1-C2)
   // -------------------------------------------------------------------------
   return {
-    concept: topic.description || `Understanding and applying the grammar principles of "${topic.title}".`,
+    concept: topic.description || `Understanding and applying "${topic.title}" in real-life English contexts.`,
     formula: [
       { label: "Grammar Focus", text: topic.focus || "Core linguistic structure" },
-      { label: "Application", text: "Use appropriate sentence structures and register appropriate for CEFR " + level.toUpperCase() },
+      { label: "CEFR Target", text: `Natural everyday register calibrated for ${level.toUpperCase()}.` },
     ],
     examples: [
       {
-        en: `Practise ${topic.title} in real-world contexts.`,
-        es: "Ejemplo contextualizado según el nivel correspondiente.",
-        tip: "Pay attention to word order, auxiliary verbs, and nuance.",
+        en: `Review the structure "${topic.title}" and apply it in authentic sentences.`,
+        es: "Revisá la estructura y aplicala en oraciones reales acordes al nivel.",
+        tip: "Pay attention to word order, auxiliary verbs, and natural collocations.",
       },
     ],
     tips: [
-      "Read each sentence carefully and identify the time markers and subject-verb agreement.",
-      "Review explanations after each question to reinforce the grammar rule.",
+      "Read each sentence carefully and identify time markers, register, and subject-verb agreement.",
+      "Review explanations after each item to consolidate the grammar rule.",
     ],
-    keyWords: ["grammar", "practice", "sentence", "context", "accuracy"],
+    keyWords: ["grammar", "context", "accuracy", "register", "structure"],
   }
 }
 
