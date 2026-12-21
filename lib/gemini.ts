@@ -274,6 +274,27 @@ function buildTeacherNotesBlock(teacherNotes?: string): string {
 ${clean}\n`
 }
 
+function composeTeacherDirectives(
+  teacherNotes?: string,
+  exerciseTheme?: string,
+  topicTitle?: string,
+  levelCode?: string,
+): string | undefined {
+  const cleanTheme = exerciseTheme?.trim().slice(0, 250) ?? ""
+  const cleanNotes = teacherNotes?.trim().slice(0, 1200) ?? ""
+  const parts: string[] = []
+  if (cleanTheme) {
+    parts.push(`MANDATORY THEMATIC FOCUS / KEYWORDS: "${cleanTheme}"
+- Base EVERY generated exercise naturally around "${cleanTheme}" (scenarios, nouns, verbs, examples, matching pairs, flashcards, readings, or speaking prompts) while strictly practicing "${topicTitle ?? "the selected grammar topic"}" at CEFR ${levelCode ?? "target level"}.
+- If the teacher wrote the theme/keywords in Spanish (e.g. "animales", "comida", "escuela"), use the corresponding natural English vocabulary appropriate for the CEFR level.
+- Keep every sentence realistic and plausible (never absurd textbook nonsense).`)
+  }
+  if (cleanNotes) {
+    parts.push(cleanNotes)
+  }
+  return parts.length > 0 ? parts.join("\n\n") : undefined
+}
+
 type LanguageBand = "kids" | "transition" | "immersion"
 
 function getLanguagePolicy(levelId: CefrLevel): LanguageBand {
@@ -2590,6 +2611,7 @@ export async function generateTopicExercisesDetailed(
     runQa?: boolean
     existingPrompts?: string[]
     teacherNotes?: string
+    exerciseTheme?: string
     inlineImages?: InlineImageInput[]
     captureMode?: CaptureMode
     listening?: ListeningGenerationContext
@@ -2612,7 +2634,12 @@ export async function generateTopicExercisesDetailed(
   const runQa = options?.runQa ?? true
   const exactCount = options?.exactCount ?? !isDigitizeImages
   const existingPrompts = options?.existingPrompts ?? []
-  const teacherNotes = options?.teacherNotes
+  const teacherNotes = composeTeacherDirectives(
+    options?.teacherNotes,
+    options?.exerciseTheme,
+    topic.title,
+    levelCode,
+  )
   const modelsToTry = resolveModelChain(tier)
 
   const bufferExtra =

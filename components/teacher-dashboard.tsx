@@ -496,6 +496,32 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [aiMode, setAiMode] = useState<ExerciseGenMode>("interactive_mix")
   const [aiTier, setAiTier] = useState<"heavy" | "lightweight">("heavy")
   const [teacherNotes, setTeacherNotes] = useState("")
+  const [exerciseTheme, setExerciseTheme] = useState("")
+  const quickExerciseThemes = [
+    "Animales",
+    "Comida",
+    "Familia",
+    "Escuela",
+    "Casa",
+    "Deportes",
+    "Ropa",
+    "Viajes",
+  ] as const
+
+  function toggleQuickExerciseTheme(label: string) {
+    setExerciseTheme((prev) => {
+      const parts = prev
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean)
+      const targetLower = label.toLowerCase()
+      const exists = parts.some((p) => p.toLowerCase() === targetLower)
+      if (exists) {
+        return parts.filter((p) => p.toLowerCase() !== targetLower).join(", ")
+      }
+      return [...parts, label].join(", ").slice(0, 250)
+    })
+  }
   const [captureMode, setCaptureMode] = useState<CaptureMode>("digitize")
   const [bookImages, setBookImages] = useState<BookCaptureImage[]>([])
   const [draggingBookImages, setDraggingBookImages] = useState(false)
@@ -1575,6 +1601,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           runQa: true,
           previewOnly: previewBeforeSave,
           teacherNotes: teacherNotes.trim() || undefined,
+          exerciseTheme: exerciseTheme.trim() || undefined,
           captureMode:
             aiMode === "cambridge_reading" ||
             aiMode === "cambridge_writing" ||
@@ -1666,6 +1693,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           runQa: true,
           previewOnly: true,
           teacherNotes: teacherNotes.trim() || undefined,
+          exerciseTheme: exerciseTheme.trim() || undefined,
           captureMode:
             target.exerciseType === "cambridge_reading" ||
             target.exerciseType === "cambridge_writing" ||
@@ -1749,6 +1777,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           runQa: true,
           previewOnly: true,
           teacherNotes: teacherNotes.trim() || undefined,
+          exerciseTheme: exerciseTheme.trim() || undefined,
           captureMode:
             aiMode === "cambridge_reading" ||
             aiMode === "cambridge_writing" ||
@@ -3435,9 +3464,58 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             </label>
           </div>
 
-          {/* Teacher Prompt Observations + Cambridge Reading Book Capture */}
+          {/* Teacher Prompt Observations + Exercise Theme + Cambridge Reading Book Capture */}
           <div className="bg-card border border-border p-4 flex flex-col gap-4 rounded-lg">
-            <label className="flex flex-col gap-1.5 text-xs font-medium">
+            <div className="flex flex-col gap-2">
+              <label className="flex flex-col gap-1.5 text-xs font-medium">
+                <span className="flex items-center justify-between gap-2">
+                  <span>Tema o palabras clave del ejercicio (opcional)</span>
+                  {exerciseTheme.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExerciseTheme("")}
+                      className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                    >
+                      Limpiar
+                    </button>
+                  )}
+                </span>
+                <input
+                  type="text"
+                  value={exerciseTheme}
+                  onChange={(e) => setExerciseTheme(e.target.value)}
+                  placeholder="Ej: animales, comida, deportes, escuela, pets..."
+                  className="input-field text-xs py-2"
+                  maxLength={250}
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {quickExerciseThemes.map((label) => {
+                  const isActive = exerciseTheme
+                    .split(",")
+                    .some((part) => part.trim().toLowerCase() === label.toLowerCase())
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => toggleQuickExerciseTheme(label)}
+                      className={`px-2.5 py-1 rounded border text-[11px] font-medium transition-colors ${
+                        isActive
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Opcional: indicá una temática o palabras clave para enfocar el vocabulario de los ejercicios (se prioriza el banco Cambridge del nivel elegido).
+              </p>
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium border-t border-border pt-4">
               <span className="flex items-center justify-between gap-2">
                 <span>Observaciones e indicaciones para la IA (opcional)</span>
                 {teacherNotes.trim().length > 0 && (

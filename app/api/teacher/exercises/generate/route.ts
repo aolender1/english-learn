@@ -18,7 +18,13 @@ import {
   type SpeakingGenerationContext,
 } from "@/lib/gemini"
 import { extractYoutubeVideoId } from "@/lib/exercise-payloads"
-import { cumulativeVocabulary, parseVocabularyCsv, vocabularyFileNames, type VocabularyEntry } from "@/lib/vocabulary"
+import {
+  cumulativeVocabulary,
+  parseVocabularyCsv,
+  pickThemedVocabulary,
+  vocabularyFileNames,
+  type VocabularyEntry,
+} from "@/lib/vocabulary"
 import { difficultyForLevel } from "@/lib/practice-server"
 import { findCachedMediaMap, mapMediaRow, normalizeConceptKey } from "@/lib/media-service"
 import { extractVisualConcept } from "@/lib/noto-emoji"
@@ -59,15 +65,6 @@ function getLoadedVocab(): Partial<Record<CefrLevel, VocabularyEntry[]>> {
   return lists
 }
 
-function shuffle<T>(items: T[]): T[] {
-  const next = [...items]
-  for (let i = next.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[next[i], next[j]] = [next[j], next[i]]
-  }
-  return next
-}
-
 export async function POST(request: Request) {
   const user = await getSessionUser()
   if (!user || user.role !== "teacher") {
@@ -83,6 +80,7 @@ export async function POST(request: Request) {
     runQa?: boolean
     previewOnly?: boolean
     teacherNotes?: string
+    exerciseTheme?: string
     captureMode?: string
     images?: Array<{ mimeType?: string; dataBase64?: string }>
     audioBase64?: { mimeType?: string; dataBase64?: string }
@@ -112,6 +110,7 @@ export async function POST(request: Request) {
     : "multiple_choice"
   const captureMode: CaptureMode = body.captureMode === "similar" ? "similar" : "digitize"
   const teacherNotes = typeof body.teacherNotes === "string" ? body.teacherNotes.trim().slice(0, 1200) : ""
+  const exerciseTheme = typeof body.exerciseTheme === "string" ? body.exerciseTheme.trim().slice(0, 250) : ""
 
   const inlineImages: InlineImageInput[] = []
   if (Array.isArray(body.images)) {
@@ -219,7 +218,7 @@ export async function POST(request: Request) {
     const existingPrompts = [...existingRows.map((r) => r.prompt).filter(Boolean), ...extraExclude]
 
     const vocabList = cumulativeVocabulary(level, getLoadedVocab())
-    const pickedWords = shuffle(vocabList).slice(0, 20)
+    const pickedWords = pickThemedVocabulary(vocabList, exerciseTheme || undefined, 20)
     const levelCode = cefrLevels.find((item) => item.id === level)?.code ?? level
 
     const result = await generateTopicExercisesDetailed(
@@ -234,6 +233,7 @@ export async function POST(request: Request) {
         runQa,
         existingPrompts,
         teacherNotes: teacherNotes || undefined,
+        exerciseTheme: exerciseTheme || undefined,
         inlineImages,
         captureMode,
         listening,
