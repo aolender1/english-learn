@@ -30,6 +30,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
   UserCheck,
@@ -93,6 +94,7 @@ type Student = {
   email: string
   name: string | null
   status?: "active" | "paused"
+  tags?: string[]
   joined: string
   sessions: number
   totalAnswers: number
@@ -348,6 +350,14 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [studentRiskFilter, setStudentRiskFilter] = useState<
     "all" | "low_accuracy" | "inactive_7d" | "proctor_alerts"
   >("all")
+  const [studentTagFilter, setStudentTagFilter] = useState<string>("all")
+  const [tagModalStudent, setTagModalStudent] = useState<Pick<
+    Student,
+    "userId" | "email" | "name" | "tags"
+  > | null>(null)
+  const [tagDraftList, setTagDraftList] = useState<string[]>([])
+  const [tagInputValue, setTagInputValue] = useState("")
+  const [savingTags, setSavingTags] = useState(false)
   const [studentSort, setStudentSort] = useState<
     "recent" | "accuracy_desc" | "accuracy_asc" | "sessions_desc" | "name_asc"
   >("recent")
@@ -660,6 +670,17 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [confirmDialog, confirmingAction])
 
+  useEffect(() => {
+    if (!tagModalStudent || savingTags) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTagModalStudent(null)
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [tagModalStudent, savingTags])
+
   // Fetch initial data
   const refreshStudentsAndInvites = useCallback(async () => {
     try {
@@ -883,6 +904,85 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
         }
       },
     })
+  }
+
+  function openTagModal(student: Pick<Student, "userId" | "email" | "name" | "tags">) {
+    setTagModalStudent(student)
+    setTagDraftList([...(student.tags ?? [])])
+    setTagInputValue("")
+  }
+
+  function addDraftTag(raw: string) {
+    const clean = raw.replace(/\s+/g, " ").trim().slice(0, 40)
+    if (!clean) return
+    setTagDraftList((prev) => {
+      if (prev.length >= 8) return prev
+      if (prev.some((t) => t.toLowerCase() === clean.toLowerCase())) return prev
+      return [...prev, clean]
+    })
+  }
+
+  function toggleDraftTag(label: string) {
+    const clean = label.replace(/\s+/g, " ").trim().slice(0, 40)
+    if (!clean) return
+    setTagDraftList((prev) => {
+      const exists = prev.some((t) => t.toLowerCase() === clean.toLowerCase())
+      if (exists) {
+        return prev.filter((t) => t.toLowerCase() !== clean.toLowerCase())
+      }
+      if (prev.length >= 8) return prev
+      return [...prev, clean]
+    })
+  }
+
+  async function saveStudentTags() {
+    if (!tagModalStudent || savingTags) return
+    const pendingInput = tagInputValue.replace(/\s+/g, " ").trim().slice(0, 40)
+    const finalTags = [...tagDraftList]
+    if (
+      pendingInput &&
+      finalTags.length < 8 &&
+      !finalTags.some((t) => t.toLowerCase() === pendingInput.toLowerCase())
+    ) {
+      finalTags.push(pendingInput)
+    }
+
+    setSavingTags(true)
+    setMessage(null)
+    try {
+      const res = await fetch(`/api/teacher/students/${tagModalStudent.userId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tags: finalTags }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string
+        tags?: string[]
+      }
+      if (!res.ok) {
+        setMessage({ text: data.error ?? "No se pudieron guardar los cursos/tags.", error: true })
+        return
+      }
+      const savedTags = Array.isArray(data.tags) ? data.tags : finalTags
+      const targetUserId = tagModalStudent.userId
+      setStudents((prev) =>
+        prev.map((s) => (s.userId === targetUserId ? { ...s, tags: savedTags } : s)),
+      )
+      setStudentDetail((prev) =>
+        prev && prev.student.userId === targetUserId
+          ? { ...prev, student: { ...prev.student, tags: savedTags } }
+          : prev,
+      )
+      setMessage({
+        text: `Cursos/tags actualizados para ${tagModalStudent.name || tagModalStudent.email}.`,
+      })
+      setTagModalStudent(null)
+      setTagInputValue("")
+    } catch {
+      setMessage({ text: "Error de red al guardar cursos/tags.", error: true })
+    } finally {
+      setSavingTags(false)
+    }
   }
 
   // Topic actions
@@ -2064,7 +2164,27 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                     )}
                   </div>
                   <p className="text-sm text-muted-foreground">{studentDetail.student.email}</p>
+                  {(studentDetail.student.tags?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {studentDetail.student.tags!.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                        >
+                          <Tag size={10} /> {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openTagModal(studentDetail.student)}
+                      className="button-secondary py-1.5 px-3 text-xs min-h-8"
+                    >
+                      <Tag size={14} className="text-primary" /> Cursos / Tags
+                    </button>
                     <button
                       type="button"
                       disabled={busy}
@@ -2510,16 +2630,41 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                 return (acc !== null && acc < 60) || inactive
               }).length
 
+              const allTagMap = new Map<string, { label: string; count: number }>()
+              for (const s of students) {
+                for (const rawTag of s.tags ?? []) {
+                  const key = rawTag.toLowerCase()
+                  const current = allTagMap.get(key)
+                  if (current) {
+                    current.count += 1
+                  } else {
+                    allTagMap.set(key, { label: rawTag, count: 1 })
+                  }
+                }
+              }
+              const allStudentTags = Array.from(allTagMap.entries())
+                .map(([key, info]) => ({ key, ...info }))
+                .sort((a, b) => a.label.localeCompare(b.label))
+
               const filteredStudents = students
                 .filter((s) => {
                   const q = studentSearch.trim().toLowerCase()
                   if (q) {
                     const nameMatch = (s.name ?? "").toLowerCase().includes(q)
                     const emailMatch = s.email.toLowerCase().includes(q)
-                    if (!nameMatch && !emailMatch) return false
+                    const tagMatch = (s.tags ?? []).some((t) => t.toLowerCase().includes(q))
+                    if (!nameMatch && !emailMatch && !tagMatch) return false
                   }
                   if (studentStatusFilter === "active" && s.status === "paused") return false
                   if (studentStatusFilter === "paused" && s.status !== "paused") return false
+                  if (studentTagFilter === "__untagged__") {
+                    if ((s.tags?.length ?? 0) > 0) return false
+                  } else if (studentTagFilter !== "all") {
+                    const hasTag = (s.tags ?? []).some(
+                      (t) => t.toLowerCase() === studentTagFilter,
+                    )
+                    if (!hasTag) return false
+                  }
                   if (studentRiskFilter === "low_accuracy") {
                     const acc = s.totalAnswers > 0 ? (s.correctAnswers / s.totalAnswers) * 100 : 100
                     if (acc >= 60) return false
@@ -2551,6 +2696,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                   "Nombre",
                   "Email",
                   "Estado",
+                  "Cursos / Tags",
                   "Nivel reciente",
                   "Sesiones",
                   "Precision %",
@@ -2571,6 +2717,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                       s.name || s.email.split("@")[0],
                       s.email,
                       s.status === "paused" ? "Pausado" : "Activo",
+                      (s.tags ?? []).join(" | "),
                       s.lastLevel ?? "",
                       s.sessions,
                       acc,
@@ -2653,17 +2800,31 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               </div>
 
               {/* Search & Combined Filters Toolbar */}
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 bg-card border border-border rounded-lg p-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 bg-card border border-border rounded-lg p-3">
                 <div className="relative">
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input
                     type="text"
                     value={studentSearch}
                     onChange={(e) => setStudentSearch(e.target.value)}
-                    placeholder="Buscar nombre o email…"
+                    placeholder="Buscar nombre, email o curso…"
                     className="input-field text-xs pl-8 py-1 min-h-8 w-full"
                   />
                 </div>
+                <select
+                  value={studentTagFilter}
+                  onChange={(e) => setStudentTagFilter(e.target.value)}
+                  className="input-field text-xs py-1 min-h-8"
+                  aria-label="Filtrar por curso o tag"
+                >
+                  <option value="all">Curso / Tag: Todos</option>
+                  <option value="__untagged__">Sin curso / tag</option>
+                  {allStudentTags.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.label} ({t.count})
+                    </option>
+                  ))}
+                </select>
                 <select
                   value={studentStatusFilter}
                   onChange={(e) =>
@@ -2758,6 +2919,37 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                                     )}
                                   </div>
                                   <span className="text-xs text-muted-foreground">{student.email}</span>
+                                  {(student.tags?.length ?? 0) > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                                      {student.tags!.map((tag) => {
+                                        const tagKey = tag.toLowerCase()
+                                        const isActive = studentTagFilter === tagKey
+                                        return (
+                                          <button
+                                            key={tag}
+                                            type="button"
+                                            onClick={() =>
+                                              setStudentTagFilter((prev) =>
+                                                prev === tagKey ? "all" : tagKey,
+                                              )
+                                            }
+                                            title={
+                                              isActive
+                                                ? "Quitar filtro por este grupo"
+                                                : `Filtrar por ${tag}`
+                                            }
+                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                                              isActive
+                                                ? "border-primary bg-primary text-primary-foreground"
+                                                : "border-primary/35 bg-primary/10 text-primary hover:bg-primary/20"
+                                            }`}
+                                          >
+                                            <Tag size={9} /> {tag}
+                                          </button>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -2789,6 +2981,16 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                             <td className="px-4 py-4 text-xs text-muted-foreground">{formatDate(student.lastActivity)}</td>
                             <td className="px-4 py-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => openTagModal(student)}
+                                  className="icon-button size-8 text-primary"
+                                  title="Asignar curso o tags"
+                                  aria-label="Asignar curso o tags"
+                                >
+                                  <Tag size={14} />
+                                </button>
                                 <button
                                   type="button"
                                   disabled={busy}
@@ -5787,6 +5989,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             email: s.email,
             name: s.name,
             status: s.status,
+            tags: s.tags ?? [],
           }))}
         />
       )}
@@ -5905,6 +6108,235 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           }}
         />
       )}
+
+      {tagModalStudent && (() => {
+        const existingTagsMap = new Map<string, string>()
+        for (const s of students) {
+          for (const rawTag of s.tags ?? []) {
+            const key = rawTag.toLowerCase()
+            if (!existingTagsMap.has(key)) existingTagsMap.set(key, rawTag)
+          }
+        }
+        const existingTags = Array.from(existingTagsMap.values()).sort((a, b) =>
+          a.localeCompare(b),
+        )
+        const suggestedCourses = [
+          "Pre A1 Starters",
+          "A1 Movers",
+          "A2 Flyers",
+          "A2 Key",
+          "B1 Preliminary",
+          "B1+",
+          "B2 First",
+          "C1 Advanced",
+        ]
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/45 backdrop-blur-[2px] p-4"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !savingTags) {
+                setTagModalStudent(null)
+              }
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="student-tags-dialog-title"
+              className="w-full max-w-lg rounded-lg border border-border bg-card p-6 text-card-foreground shadow-2xl flex flex-col gap-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="bg-primary/10 border border-primary/25 text-primary p-2.5 rounded-md shrink-0">
+                    <Tag size={18} />
+                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <h3
+                      id="student-tags-dialog-title"
+                      className="font-serif text-xl font-semibold text-foreground leading-tight"
+                    >
+                      Asignar curso o grupos
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {tagModalStudent.name
+                        ? `${tagModalStudent.name} (${tagModalStudent.email})`
+                        : tagModalStudent.email}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!savingTags) setTagModalStudent(null)
+                  }}
+                  disabled={savingTags}
+                  className="icon-button size-8 shrink-0"
+                  aria-label="Cerrar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Current assigned tags */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                  Asignados ({tagDraftList.length}/8)
+                </span>
+                {tagDraftList.length === 0 ? (
+                  <p className="text-xs text-muted-foreground border border-dashed border-border rounded p-2.5">
+                    Sin cursos ni tags asignados todavía.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tagDraftList.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                      >
+                        <Tag size={10} />
+                        {tag}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTagDraftList((prev) => prev.filter((item) => item !== tag))
+                          }
+                          className="hover:text-destructive transition-colors"
+                          aria-label={`Quitar ${tag}`}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Add custom tag input */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-foreground">
+                  Nuevo curso, horario o grupo
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={tagInputValue}
+                    onChange={(e) => setTagInputValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        addDraftTag(tagInputValue)
+                        setTagInputValue("")
+                      }
+                    }}
+                    maxLength={40}
+                    placeholder="Ej: Martes 18hs, Kids A, Intensivo B1…"
+                    className="input-field text-xs min-h-9 py-1.5"
+                    disabled={savingTags || tagDraftList.length >= 8}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addDraftTag(tagInputValue)
+                      setTagInputValue("")
+                    }}
+                    disabled={
+                      savingTags || !tagInputValue.trim() || tagDraftList.length >= 8
+                    }
+                    className="button-secondary min-h-9 py-1.5 px-3 text-xs shrink-0"
+                  >
+                    <Plus size={13} /> Agregar
+                  </button>
+                </div>
+              </div>
+
+              {/* Existing roster groups */}
+              {existingTags.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                    Tus grupos existentes
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {existingTags.map((tag) => {
+                      const active = tagDraftList.some(
+                        (t) => t.toLowerCase() === tag.toLowerCase(),
+                      )
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => toggleDraftTag(tag)}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground hover:border-primary/40"
+                          }`}
+                        >
+                          {tag}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Cambridge suggested courses */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                  Cursos Cambridge sugeridos
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestedCourses.map((course) => {
+                    const active = tagDraftList.some(
+                      (t) => t.toLowerCase() === course.toLowerCase(),
+                    )
+                    return (
+                      <button
+                        key={course}
+                        type="button"
+                        onClick={() => toggleDraftTag(course)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground hover:border-primary/40"
+                        }`}
+                      >
+                        {course}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setTagModalStudent(null)}
+                  disabled={savingTags}
+                  className="button-secondary min-h-10 py-2 px-4 text-sm"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTags}
+                  onClick={() => void saveStudentTags()}
+                  className="button-primary min-h-10 py-2 px-4 text-sm inline-flex items-center gap-2"
+                >
+                  {savingTags ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      Guardando…
+                    </>
+                  ) : (
+                    "Guardar cambios"
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {confirmDialog && (
         <div

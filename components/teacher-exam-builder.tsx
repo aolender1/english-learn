@@ -58,6 +58,7 @@ export type ExamStudentOption = {
   email: string
   name: string | null
   status?: "active" | "paused"
+  tags?: string[]
 }
 
 type ExamListItem = {
@@ -1867,6 +1868,55 @@ export function TeacherExamBuilder({
                   </button>
                 </div>
               </div>
+              {(() => {
+                const groupMap = new Map<string, { label: string; userIds: string[] }>()
+                for (const st of students) {
+                  for (const rawTag of st.tags ?? []) {
+                    const key = rawTag.toLowerCase()
+                    const existing = groupMap.get(key)
+                    if (existing) existing.userIds.push(st.userId)
+                    else groupMap.set(key, { label: rawTag, userIds: [st.userId] })
+                  }
+                }
+                const groups = Array.from(groupMap.values()).sort((a, b) =>
+                  a.label.localeCompare(b.label),
+                )
+                if (groups.length === 0) return null
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mr-0.5">
+                      Grupos:
+                    </span>
+                    {groups.map((grp) => {
+                      const allSelected = grp.userIds.every((id) =>
+                        assignedStudentIds.includes(id),
+                      )
+                      return (
+                        <button
+                          key={grp.label}
+                          type="button"
+                          onClick={() =>
+                            setAssignedStudentIds((prev) => {
+                              if (allSelected) {
+                                return prev.filter((id) => !grp.userIds.includes(id))
+                              }
+                              return Array.from(new Set([...prev, ...grp.userIds]))
+                            })
+                          }
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                            allSelected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-primary/35 bg-primary/10 text-primary hover:bg-primary/20"
+                          }`}
+                        >
+                          {allSelected ? "✓ " : "+ "}
+                          {grp.label} ({grp.userIds.length})
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+              })()}
               <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5 pr-1">
                 {students.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No hay alumnos registrados todavía.</p>
@@ -1878,7 +1928,7 @@ export function TeacherExamBuilder({
                         key={st.userId}
                         className="flex items-center justify-between gap-2 text-xs p-1.5 rounded border border-border/70 bg-secondary/20 cursor-pointer"
                       >
-                        <span className="inline-flex items-center gap-2 truncate">
+                        <span className="inline-flex flex-wrap items-center gap-1.5 min-w-0">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -1892,8 +1942,16 @@ export function TeacherExamBuilder({
                             className="accent-primary"
                           />
                           <span className="truncate font-medium">{st.name || st.email}</span>
+                          {(st.tags ?? []).map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-[9px] font-medium text-primary"
+                            >
+                              {tag}
+                            </span>
+                          ))}
                         </span>
-                        <span className="text-[10px] font-mono text-muted-foreground truncate">
+                        <span className="text-[10px] font-mono text-muted-foreground truncate shrink-0">
                           {st.email}
                         </span>
                       </label>

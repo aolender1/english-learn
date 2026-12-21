@@ -35,6 +35,7 @@ export async function GET() {
       email: userProfiles.email,
       name: userProfiles.name,
       status: userProfiles.status,
+      tags: teacherStudents.tags,
       joined: teacherStudents.createdAt,
     })
     .from(teacherStudents)
@@ -167,6 +168,9 @@ export async function GET() {
     invitations,
     students: students.map((student) => ({
       ...student,
+      tags: Array.isArray(student.tags)
+        ? student.tags.map((t) => String(t ?? "").trim()).filter(Boolean)
+        : [],
       ...stats.get(student.userId)!,
     })),
   })

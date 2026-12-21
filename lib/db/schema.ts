@@ -19,9 +19,11 @@ export const userProfiles = pgTable("user_profiles", {
 export const teacherStudents = pgTable("teacher_students", {
   teacherUserId: uuid("teacher_user_id").notNull(),
   studentUserId: uuid("student_user_id").notNull(),
+  tags: jsonb("tags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("idx_teacher_students_student").on(table.studentUserId),
+  index("idx_teacher_students_teacher").on(table.teacherUserId),
 ])
 
 export const studentInvitations = pgTable("student_invitations", {
