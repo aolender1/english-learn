@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm"
 
 import { db } from "@/lib/db"
-import { studentInvitations } from "@/lib/db/schema"
+import { studentInvitations, teacherStudents, userProfiles } from "@/lib/db/schema"
 import { getSessionUser, jsonError } from "@/lib/api-auth"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -32,6 +32,39 @@ export async function POST(request: Request) {
 
   if (existing?.status === "accepted") {
     return jsonError(`${email} already accepted an invitation.`, 409)
+  }
+
+  // If this student already has a registered account in Wordshift, link them right away
+  // instead of leaving a stuck "pending" invitation.
+  const [studentProfile] = await db
+    .select({ userId: userProfiles.userId })
+    .from(userProfiles)
+    .where(and(eq(userProfiles.email, email), eq(userProfiles.role, "student")))
+    .limit(1)
+
+  if (studentProfile) {
+    const now = new Date()
+    await db.transaction(async (tx) => {
+      if (existing) {
+        await tx
+          .update(studentInvitations)
+          .set({ status: "accepted", acceptedByUserId: studentProfile.userId, acceptedAt: now })
+          .where(eq(studentInvitations.id, existing.id))
+      } else {
+        await tx.insert(studentInvitations).values({
+          email,
+          teacherUserId: user.id,
+          status: "accepted",
+          acceptedByUserId: studentProfile.userId,
+          acceptedAt: now,
+        })
+      }
+      await tx
+        .insert(teacherStudents)
+        .values({ teacherUserId: user.id, studentUserId: studentProfile.userId })
+        .onConflictDoNothing()
+    })
+    return Response.json({ ok: true, email, linkedExisting: true, reinvited: Boolean(existing) })
   }
 
   if (existing?.status === "revoked" || existing?.status === "pending") {

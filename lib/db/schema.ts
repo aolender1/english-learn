@@ -22,6 +22,7 @@ export const teacherStudents = pgTable("teacher_students", {
   tags: jsonb("tags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
+  unique("teacher_students_teacher_student_key").on(table.teacherUserId, table.studentUserId),
   index("idx_teacher_students_student").on(table.studentUserId),
   index("idx_teacher_students_teacher").on(table.teacherUserId),
 ])

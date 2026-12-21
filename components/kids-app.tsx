@@ -49,6 +49,7 @@ type SessionUser = {
   name: string | null
   role: "teacher" | "student"
   status?: "active" | "paused"
+  tags?: string[]
 }
 
 type KidsAnswer = {
@@ -360,8 +361,15 @@ export function KidsApp() {
               🦉
             </div>
             <div className="flex flex-col gap-2 text-center md:text-left">
-              <span className="inline-flex self-center md:self-start rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
-                ¡Hola{user?.name ? `, ${user.name.split(" ")[0]}` : ""}! ¿Listo para jugar?
+              <span className="inline-flex self-center md:self-start flex-wrap items-center gap-2">
+                <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                  ¡Hola{user?.name ? `, ${user.name.split(" ")[0]}` : ""}! ¿Listo para jugar?
+                </span>
+                {user?.role === "student" && (user.tags?.length ?? 0) > 0 && (
+                  <span className="inline-flex rounded-full border border-sky-300 bg-sky-100 px-3 py-1 text-xs font-bold text-sky-900">
+                    Sala: {user.tags!.join(" · ")}
+                  </span>
+                )}
               </span>
               <h1 className="font-kids text-3xl md:text-4xl font-bold text-slate-900">
                 Elegí tu isla de aventura en inglés

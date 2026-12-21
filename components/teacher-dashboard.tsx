@@ -788,7 +788,9 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
         return
       }
       setMessage({
-        text: data.reinvited
+        text: data.linkedExisting
+          ? `${inviteEmail} ya tenía cuenta y fue vinculado directamente a tu lista.`
+          : data.reinvited
           ? `${inviteEmail} was invited again. Share the sign-up link.`
           : `${inviteEmail} was invited successfully.`,
       })
@@ -827,7 +829,11 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
         setMessage({ text: data.error ?? "Could not re-invite student.", error: true })
         return
       }
-      setMessage({ text: `${email} re-invited (status: pending).` })
+      setMessage({
+        text: data.linkedExisting
+          ? `${email} ya tenía cuenta y fue vinculado directamente a tu lista.`
+          : `${email} re-invited (status: pending).`,
+      })
       await refreshStudentsAndInvites()
     } finally {
       setBusy(false)

@@ -1,11 +1,30 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { authClient } from "@/lib/auth/client"
 
 type Mode = "sign-in" | "sign-up"
 
+function formatAuthErrorMessage(codeOrMessage: string, description?: string | null): string {
+  const combined = `${codeOrMessage} ${description ?? ""}`.toLowerCase()
+  if (
+    combined.includes("account_not_linked") ||
+    combined.includes("unable_to_link_account") ||
+    combined.includes("account not linked") ||
+    combined.includes("already exists")
+  ) {
+    return "Ese correo ya está registrado con email y contraseña. Iniciá sesión con tu contraseña y luego podés vincular Google desde tu perfil (arriba a la derecha) para entrar de ambas formas."
+  }
+  if (combined.includes("access_denied")) {
+    return "Se canceló el inicio de sesión con Google."
+  }
+  if (description && description.trim()) return description.trim()
+  if (codeOrMessage && codeOrMessage.trim()) return codeOrMessage.trim()
+  return "No se pudo completar el inicio de sesión con Google."
+}
+
 export function AuthForm({ mode }: { mode: Mode }) {
+  const [fullName, setFullName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
@@ -15,6 +34,15 @@ export function AuthForm({ mode }: { mode: Mode }) {
   const [busy, setBusy] = useState(false)
 
   const isSignUp = mode === "sign-up"
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const errCode = params.get("error")
+    const errDesc = params.get("error_description")
+    if (errCode || errDesc) {
+      setError(formatAuthErrorMessage(errCode ?? "", errDesc))
+    }
+  }, [])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -51,9 +79,16 @@ export function AuthForm({ mode }: { mode: Mode }) {
       return
     }
 
-    if (isSignUp && password !== confirm) {
-      setError("Passwords do not match.")
-      return
+    if (isSignUp) {
+      const cleanedName = fullName.replace(/\s+/g, " ").trim()
+      if (cleanedName.length < 2) {
+        setError("Enter your full name (at least 2 characters).")
+        return
+      }
+      if (password !== confirm) {
+        setError("Passwords do not match.")
+        return
+      }
     }
     if (password.length < 8) {
       setError("Password must be at least 8 characters.")
@@ -63,18 +98,19 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setBusy(true)
     try {
       if (isSignUp) {
-        const check = await fetch(`/api/auth/check-invite?email=${encodeURIComponent(email.trim())}`)
+        const cleanedEmail = email.trim().toLowerCase()
+        const cleanedName = fullName.replace(/\s+/g, " ").trim().slice(0, 80)
+        const check = await fetch(`/api/auth/check-invite?email=${encodeURIComponent(cleanedEmail)}`)
           .then((response) => response.json())
           .catch(() => ({ authorized: false }))
         if (check.authorized === false) {
           setError("This email has not been invited by a teacher. Ask your teacher to invite you first.")
           return
         }
-        const name = email.split("@")[0]?.replace(/[._-]+/g, " ") || email
         const result = await authClient.signUp.email({
-          email: email.trim().toLowerCase(),
+          email: cleanedEmail,
           password,
-          name,
+          name: cleanedName,
         })
         if (result.error) {
           setError(result.error.message ?? "Could not create the account.")
@@ -99,8 +135,23 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setError(null)
     setBusy(true)
     try {
-      const callbackURL = typeof window !== "undefined" ? `${window.location.origin}/` : "/"
-      await authClient.signIn.social({ provider: "google", callbackURL })
+      const origin = typeof window !== "undefined" ? window.location.origin : ""
+      const callbackURL = origin ? `${origin}/` : "/"
+      const errorCallbackURL = origin ? `${origin}/auth/${mode}` : `/auth/${mode}`
+      const result = await authClient.signIn.social({
+        provider: "google",
+        callbackURL,
+        errorCallbackURL,
+      })
+      if (result?.error) {
+        setError(
+          formatAuthErrorMessage(
+            String((result.error as { code?: string }).code ?? ""),
+            result.error.message,
+          ),
+        )
+        setBusy(false)
+      }
     } catch {
       setError("Google sign-in is not available right now.")
       setBusy(false)
@@ -128,6 +179,23 @@ export function AuthForm({ mode }: { mode: Mode }) {
             : "Sign in to keep your progress in sync across devices."}
         </p>
       </div>
+
+      {!forgotMode && isSignUp && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Full name / Nombre completo</span>
+          <input
+            type="text"
+            required
+            minLength={2}
+            maxLength={80}
+            autoComplete="name"
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            placeholder="Ej: Lara Christie"
+            className="input-field"
+          />
+        </label>
+      )}
 
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Email</span>

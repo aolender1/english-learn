@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trophy,
+  UserRound,
   Volume2,
   X,
 } from "lucide-react"
@@ -82,6 +83,7 @@ type SessionUser = {
   name: string | null
   role: "teacher" | "student"
   status?: "active" | "paused"
+  tags?: string[]
 }
 
 const ROUND_KEY = "wordshift-active-round-id"
@@ -170,6 +172,11 @@ export function GameApp({
   const [confirmReset, setConfirmReset] = useState(false)
   const [user, setUser] = useState<SessionUser | null>(null)
   const [userLoaded, setUserLoaded] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [profileNameDraft, setProfileNameDraft] = useState("")
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [linkingGoogle, setLinkingGoogle] = useState(false)
+  const [profileFeedback, setProfileFeedback] = useState<{ text: string; error?: boolean } | null>(null)
   const [roundId, setRoundId] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [sessionError, setSessionError] = useState<string | null>(null)
@@ -345,6 +352,82 @@ export function GameApp({
     setView("theory")
     if (updateUrl && typeof window !== "undefined") {
       window.history.pushState(null, "", `/${levelToSlug(level)}/${topic.slug}`)
+    }
+  }
+
+  useEffect(() => {
+    if (!profileOpen || savingProfile || linkingGoogle) return
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileOpen(false)
+    }
+    window.addEventListener("keydown", handleEsc)
+    return () => window.removeEventListener("keydown", handleEsc)
+  }, [profileOpen, savingProfile, linkingGoogle])
+
+  function openProfileModal() {
+    if (!user) return
+    setProfileNameDraft(user.name ?? "")
+    setProfileFeedback(null)
+    setProfileOpen(true)
+  }
+
+  async function saveProfileName(event: React.FormEvent) {
+    event.preventDefault()
+    if (!user || savingProfile) return
+    const cleanedName = profileNameDraft.replace(/\s+/g, " ").trim().slice(0, 80)
+    if (cleanedName.length < 2) {
+      setProfileFeedback({ text: "Ingresá tu nombre completo (mínimo 2 caracteres).", error: true })
+      return
+    }
+    setSavingProfile(true)
+    setProfileFeedback(null)
+    try {
+      const res = await fetch("/api/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: cleanedName }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string
+        user?: SessionUser
+      }
+      if (!res.ok || !data.user) {
+        setProfileFeedback({ text: data.error ?? "No se pudo guardar el nombre.", error: true })
+        return
+      }
+      setUser(data.user)
+      setProfileFeedback({ text: "✓ Nombre actualizado." })
+    } catch {
+      setProfileFeedback({ text: "Error de red al actualizar tu nombre.", error: true })
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function linkGoogleAccount() {
+    if (linkingGoogle) return
+    setLinkingGoogle(true)
+    setProfileFeedback(null)
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : ""
+      const callbackURL = origin ? `${origin}/` : "/"
+      const result = await authClient.linkSocial({
+        provider: "google",
+        callbackURL,
+      })
+      if (result?.error) {
+        setProfileFeedback({
+          text: result.error.message ?? "No se pudo vincular tu cuenta de Google.",
+          error: true,
+        })
+        setLinkingGoogle(false)
+      }
+    } catch {
+      setProfileFeedback({
+        text: "La vinculación con Google no está disponible ahora.",
+        error: true,
+      })
+      setLinkingGoogle(false)
     }
   }
 
@@ -788,7 +871,23 @@ export function GameApp({
             )}
             {user ? (
               <>
-                <span className="tag max-w-44 truncate">{user.name || user.email}</span>
+                <button
+                  type="button"
+                  onClick={openProfileModal}
+                  className="inline-flex items-center gap-1.5 rounded border border-border bg-secondary/70 hover:bg-secondary px-2.5 py-1 text-xs font-medium text-foreground max-w-44 truncate transition-colors"
+                  title="Editar nombre o vincular cuenta de Google"
+                >
+                  <UserRound size={13} className="shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate">{user.name || user.email.split("@")[0]}</span>
+                </button>
+                {user.role === "student" && (user.tags?.length ?? 0) > 0 && (
+                  <span
+                    className="inline-flex items-center rounded border border-primary/35 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary max-w-48 truncate"
+                    title={`Sala / grupo asignado: ${user.tags!.join(", ")}`}
+                  >
+                    Sala: {user.tags!.join(" · ")}
+                  </span>
+                )}
                 {isPausedStudent && (
                   <span className="tag border-amber-500/40 bg-amber-50 text-amber-800">Pausado</span>
                 )}
@@ -1939,6 +2038,118 @@ export function GameApp({
               )}
             </div>
           </section>
+        </div>
+      )}
+
+      {profileOpen && user && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/45 backdrop-blur-[2px] p-4"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingProfile && !linkingGoogle) {
+              setProfileOpen(false)
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-dialog-title"
+            className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-card-foreground shadow-2xl flex flex-col gap-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="bg-primary/10 border border-primary/25 text-primary p-2.5 rounded-md shrink-0">
+                  <UserRound size={18} />
+                </span>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <h2
+                    id="profile-dialog-title"
+                    className="font-serif text-xl font-semibold text-foreground leading-tight"
+                  >
+                    Mi perfil
+                  </h2>
+                  <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!savingProfile && !linkingGoogle) setProfileOpen(false)
+                }}
+                disabled={savingProfile || linkingGoogle}
+                className="icon-button size-8 shrink-0"
+                aria-label="Cerrar perfil"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {user.role === "student" && (user.tags?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+                <span className="font-semibold">Sala asignada:</span>
+                <span>{user.tags!.join(" · ")}</span>
+              </div>
+            )}
+
+            <form onSubmit={saveProfileName} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-foreground">Nombre completo</span>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={profileNameDraft}
+                  onChange={(e) => setProfileNameDraft(e.target.value)}
+                  placeholder="Ej: Lara Christie"
+                  className="input-field text-sm"
+                  disabled={savingProfile || linkingGoogle}
+                />
+              </label>
+
+              {profileFeedback && (
+                <p
+                  role={profileFeedback.error ? "alert" : "status"}
+                  className={`rounded border-l-2 bg-secondary px-3 py-2 text-xs ${
+                    profileFeedback.error
+                      ? "border-destructive text-destructive"
+                      : "border-primary text-primary"
+                  }`}
+                >
+                  {profileFeedback.text}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingProfile || linkingGoogle}
+                className="button-primary min-h-10 py-2 text-sm w-full"
+              >
+                {savingProfile ? "Guardando…" : "Guardar nombre"}
+              </button>
+            </form>
+
+            <div className="flex flex-col gap-2.5 border-t border-border pt-4">
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                ¿Querés entrar tanto con correo/contraseña como con Google? Vinculá tu cuenta de Google con el mismo correo.
+              </p>
+              <button
+                type="button"
+                onClick={() => void linkGoogleAccount()}
+                disabled={savingProfile || linkingGoogle}
+                className="button-secondary min-h-10 py-2 text-sm w-full"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1Z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z" />
+                  <path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84Z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A11 11 0 0 0 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52Z" />
+                </svg>
+                {linkingGoogle ? "Redirigiendo a Google…" : "Vincular cuenta de Google"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </main>

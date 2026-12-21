@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm"
+import { and, eq, inArray, or } from "drizzle-orm"
 import { auth } from "@/lib/auth/server"
 import { db } from "@/lib/db"
 import { studentInvitations, teacherStudents, userProfiles } from "@/lib/db/schema"
@@ -27,6 +27,7 @@ export type AppUser = {
   role: AppRole
   status: AccountStatus
   onboardingComplete: boolean
+  tags: string[]
 }
 
 export class UnauthorizedSignupError extends Error {
@@ -36,7 +37,7 @@ export class UnauthorizedSignupError extends Error {
   }
 }
 
-function toAppUser(row: typeof userProfiles.$inferSelect): AppUser {
+function toAppUser(row: typeof userProfiles.$inferSelect, tags: string[] = []): AppUser {
   return {
     id: row.userId,
     email: row.email,
@@ -44,7 +45,59 @@ function toAppUser(row: typeof userProfiles.$inferSelect): AppUser {
     role: row.role as AppRole,
     status: row.status === "paused" ? "paused" : "active",
     onboardingComplete: row.onboardingComplete,
+    tags,
   }
+}
+
+async function loadStudentTags(userId: string): Promise<string[]> {
+  const rows = await db
+    .select({ tags: teacherStudents.tags })
+    .from(teacherStudents)
+    .where(eq(teacherStudents.studentUserId, userId))
+
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const row of rows) {
+    if (!Array.isArray(row.tags)) continue
+    for (const raw of row.tags) {
+      const clean = String(raw ?? "").trim()
+      if (!clean) continue
+      const key = clean.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(clean)
+    }
+  }
+  return out
+}
+
+async function reconcilePendingStudentInvitations(userId: string, email: string): Promise<number> {
+  const pending = await db
+    .select({
+      id: studentInvitations.id,
+      teacherUserId: studentInvitations.teacherUserId,
+    })
+    .from(studentInvitations)
+    .where(and(eq(studentInvitations.email, email), eq(studentInvitations.status, "pending")))
+
+  if (pending.length === 0) return 0
+
+  const now = new Date()
+  await db.transaction(async (tx) => {
+    await tx
+      .update(studentInvitations)
+      .set({ status: "accepted", acceptedByUserId: userId, acceptedAt: now })
+      .where(inArray(studentInvitations.id, pending.map((inv) => inv.id)))
+
+    for (const inv of pending) {
+      await tx
+        .insert(teacherStudents)
+        .values({ teacherUserId: inv.teacherUserId, studentUserId: userId })
+        .onConflictDoNothing()
+    }
+  })
+
+  return pending.length
 }
 
 /**
@@ -72,49 +125,70 @@ export async function getCurrentUser(): Promise<AppUser | null> {
       await db.transaction(async (tx) => {
         await tx.update(userProfiles).set({ userId }).where(eq(userProfiles.email, email))
         await tx.update(studentInvitations).set({ teacherUserId: userId }).where(eq(studentInvitations.teacherUserId, oldUserId))
+        await tx.update(studentInvitations).set({ acceptedByUserId: userId }).where(eq(studentInvitations.acceptedByUserId, oldUserId))
         await tx.update(teacherStudents).set({ teacherUserId: userId }).where(eq(teacherStudents.teacherUserId, oldUserId))
+        await tx.update(teacherStudents).set({ studentUserId: userId }).where(eq(teacherStudents.studentUserId, oldUserId))
       })
       existing.userId = userId
     }
-    return toAppUser(existing)
+    const sessionName = session.user.name?.trim()
+    if (!existing.name?.trim() && sessionName) {
+      await db
+        .update(userProfiles)
+        .set({ name: sessionName, updatedAt: new Date() })
+        .where(eq(userProfiles.userId, existing.userId))
+      existing.name = sessionName
+    }
+    if (existing.role === "student") {
+      await reconcilePendingStudentInvitations(existing.userId, email)
+      const tags = await loadStudentTags(existing.userId)
+      return toAppUser(existing, tags)
+    }
+    return toAppUser(existing, [])
   }
 
   if (TEACHER_EMAILS.has(email)) {
     await db
       .insert(userProfiles)
-      .values({ userId, email, name: session.user.name ?? null, role: "teacher", onboardingComplete: true })
+      .values({ userId, email, name: session.user.name?.trim() || null, role: "teacher", onboardingComplete: true })
       .onConflictDoNothing()
   } else {
-    const [invitation] = await db
-      .select()
+    const pendingInvitations = await db
+      .select({
+        id: studentInvitations.id,
+        teacherUserId: studentInvitations.teacherUserId,
+      })
       .from(studentInvitations)
       .where(and(eq(studentInvitations.email, email), eq(studentInvitations.status, "pending")))
-      .limit(1)
 
-    if (!invitation) {
+    if (pendingInvitations.length === 0) {
       await auth.deleteUser()
       throw new UnauthorizedSignupError()
     }
 
+    const now = new Date()
     await db.transaction(async (tx) => {
       await tx
         .insert(userProfiles)
-        .values({ userId, email, name: session.user.name ?? null, role: "student", onboardingComplete: false })
+        .values({ userId, email, name: session.user.name?.trim() || null, role: "student", onboardingComplete: false })
         .onConflictDoNothing()
       await tx
         .update(studentInvitations)
-        .set({ status: "accepted", acceptedByUserId: userId, acceptedAt: new Date() })
-        .where(eq(studentInvitations.id, invitation.id))
-      await tx
-        .insert(teacherStudents)
-        .values({ teacherUserId: invitation.teacherUserId, studentUserId: userId })
-        .onConflictDoNothing()
+        .set({ status: "accepted", acceptedByUserId: userId, acceptedAt: now })
+        .where(inArray(studentInvitations.id, pendingInvitations.map((inv) => inv.id)))
+      for (const inv of pendingInvitations) {
+        await tx
+          .insert(teacherStudents)
+          .values({ teacherUserId: inv.teacherUserId, studentUserId: userId })
+          .onConflictDoNothing()
+      }
     })
   }
 
   const [created] = await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1)
   if (!created) throw new Error("Failed to provision user profile")
-  return toAppUser(created)
+  const tags = created.role === "student" ? await loadStudentTags(created.userId) : []
+  return toAppUser(created, tags)
 }
 
 /** Checks whether an email is eligible to sign up: a bootstrapped teacher or an actively invited student. */
