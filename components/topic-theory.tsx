@@ -7,7 +7,6 @@ import {
   BookOpen,
   CheckCircle2,
   Edit3,
-  ImageIcon,
   Layers,
   Lightbulb,
   Loader2,
@@ -21,6 +20,7 @@ import {
   X,
 } from "lucide-react"
 import { AudioWordBadge } from "@/components/audio-word-badge"
+import { TopicDiagramField } from "@/components/topic-diagram-field"
 import { cefrLevels, levelLabel, type CefrLevel } from "@/lib/question-bank"
 import { getDefaultTopicTheoryData, type TopicDef, type TopicTheoryData } from "@/lib/topics"
 import { useEffect } from "react"
@@ -341,48 +341,12 @@ export function TopicTheory({
           </div>
 
           {/* Section 4: Optional Structure Diagram / Image */}
-          <div className="flex flex-col gap-3 border border-border p-4 rounded-lg bg-secondary/20">
-            <span className="text-sm font-semibold flex items-center gap-2">
-              <ImageIcon size={15} className="text-primary" /> Imagen o Diagrama Explicativo de la Estructura (Opcional)
-            </span>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] uppercase tracking-wider text-muted-foreground">URL de la imagen</label>
-                <input
-                  type="url"
-                  value={editImageUrl}
-                  onChange={(e) => setEditImageUrl(e.target.value)}
-                  className="input-field text-xs"
-                  placeholder="https://ejemplo.com/diagrama-estructura.png"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] uppercase tracking-wider text-muted-foreground">Pie de foto / Descripción</label>
-                <input
-                  type="text"
-                  value={editImageCaption}
-                  onChange={(e) => setEditImageCaption(e.target.value)}
-                  className="input-field text-xs"
-                  placeholder="Diagrama de uso de los tiempos verbales..."
-                />
-              </div>
-            </div>
-
-            {editImageUrl.trim() && (
-              <div className="mt-2 p-3 bg-card border border-border rounded flex flex-col items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">Vista previa de la imagen:</span>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={editImageUrl.trim()}
-                  alt={editImageCaption || "Structure Diagram"}
-                  className="max-h-48 rounded object-contain border border-border shadow-sm"
-                  onError={(e) => {
-                    ;(e.target as HTMLElement).style.display = "none"
-                  }}
-                />
-              </div>
-            )}
-          </div>
+          <TopicDiagramField
+            imageUrl={editImageUrl}
+            imageCaption={editImageCaption}
+            onChangeImageUrl={setEditImageUrl}
+            onChangeImageCaption={setEditImageCaption}
+          />
 
           {/* Section 5: Natural Examples */}
           <div className="flex flex-col gap-3 border border-border p-4 rounded-lg bg-secondary/20">

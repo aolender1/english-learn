@@ -66,7 +66,17 @@ import {
   type ListeningAudioDraft,
 } from "@/components/teacher-audio-source-picker"
 import { TeacherExamBuilder } from "@/components/teacher-exam-builder"
+import { TopicDiagramField } from "@/components/topic-diagram-field"
 import { getDefaultTopicTheoryData, type TopicTheoryData } from "@/lib/topics"
+
+type ConfirmDialogState = {
+  title: string
+  description: string
+  highlight?: string
+  consequences?: string[]
+  confirmLabel: string
+  onConfirm: () => Promise<void>
+}
 
 type Tab = "tracking" | "topics" | "exercises" | "exams" | "invitations"
 
@@ -636,6 +646,19 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
+  const [confirmingAction, setConfirmingAction] = useState(false)
+
+  useEffect(() => {
+    if (!confirmDialog || confirmingAction) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setConfirmDialog(null)
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [confirmDialog, confirmingAction])
 
   // Fetch initial data
   const refreshStudentsAndInvites = useCallback(async () => {
@@ -825,35 +848,41 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     }
   }
 
-  async function deleteStudent(student: Pick<Student, "userId" | "email" | "name">) {
+  function deleteStudent(student: Pick<Student, "userId" | "email" | "name">) {
     const label = student.name || student.email
-    if (
-      !window.confirm(
-        `Remove student ${label} (${student.email})?\n\nThis deletes their student profile, practice history from your roster, and revokes their invitation.`,
-      )
-    ) {
-      return
-    }
-    setBusy(true)
-    setMessage(null)
-    try {
-      const res = await fetch(`/api/teacher/students/${student.userId}`, {
-        method: "DELETE",
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setMessage({ text: data.error ?? "Failed to remove student.", error: true })
-        return
-      }
-      if (selectedStudentId === student.userId) {
-        setSelectedStudentId(null)
-        setStudentDetail(null)
-      }
-      setMessage({ text: `Student ${student.email} removed from roster.` })
-      await refreshStudentsAndInvites()
-    } finally {
-      setBusy(false)
-    }
+    setConfirmDialog({
+      title: "Eliminar alumno de tu lista",
+      highlight: student.name ? `${label} (${student.email})` : student.email,
+      description: "Esta acción no se puede deshacer y eliminará los siguientes datos:",
+      consequences: [
+        "Su perfil de alumno en tu panel.",
+        "Su historial de práctica vinculado a tu lista.",
+        "Su invitación activa quedará revocada.",
+      ],
+      confirmLabel: "Sí, eliminar alumno",
+      onConfirm: async () => {
+        setBusy(true)
+        setMessage(null)
+        try {
+          const res = await fetch(`/api/teacher/students/${student.userId}`, {
+            method: "DELETE",
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) {
+            setMessage({ text: data.error ?? "No se pudo eliminar el alumno.", error: true })
+            return
+          }
+          if (selectedStudentId === student.userId) {
+            setSelectedStudentId(null)
+            setStudentDetail(null)
+          }
+          setMessage({ text: `Alumno ${student.email} eliminado de tu lista.` })
+          await refreshStudentsAndInvites()
+        } finally {
+          setBusy(false)
+        }
+      },
+    })
   }
 
   // Topic actions
@@ -970,18 +999,30 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     }
   }
 
-  async function deleteTopic(id: string) {
-    if (!confirm("Are you sure you want to delete this topic and all its exercises?")) return
-    setBusy(true)
-    try {
-      const res = await fetch(`/api/teacher/topics?id=${id}`, { method: "DELETE" })
-      if (res.ok) {
-        setMessage({ text: "Topic deleted." })
-        await refreshTopics()
-      }
-    } finally {
-      setBusy(false)
-    }
+  function deleteTopic(id: string) {
+    const target = topics.find((t) => t.id === id)
+    setConfirmDialog({
+      title: "Eliminar tema",
+      highlight: target ? target.title : undefined,
+      description:
+        "Esta acción eliminará el tema seleccionado y todos sus ejercicios asociados del banco.",
+      confirmLabel: "Sí, eliminar tema",
+      onConfirm: async () => {
+        setBusy(true)
+        try {
+          const res = await fetch(`/api/teacher/topics?id=${id}`, { method: "DELETE" })
+          if (res.ok) {
+            setMessage({ text: "Tema eliminado correctamente." })
+            await refreshTopics()
+          } else {
+            const data = await res.json().catch(() => ({}))
+            setMessage({ text: data.error ?? "No se pudo eliminar el tema.", error: true })
+          }
+        } finally {
+          setBusy(false)
+        }
+      },
+    })
   }
 
   async function submitMoveTopic() {
@@ -1526,19 +1567,30 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
     }
   }
 
-  async function deleteExercise(id: string) {
-    if (!confirm("Are you sure you want to delete this exercise?")) return
-    setBusy(true)
-    try {
-      const res = await fetch(`/api/teacher/exercises?id=${id}`, { method: "DELETE" })
-      if (res.ok) {
-        setMessage({ text: "Exercise removed from bank." })
-        await fetchExercisesForTopic(selectedTopicSlug, exerciseLevel)
-        await refreshTopics()
-      }
-    } finally {
-      setBusy(false)
-    }
+  function deleteExercise(id: string) {
+    const target = exercisesList.find((ex) => ex.id === id)
+    setConfirmDialog({
+      title: "Eliminar ejercicio",
+      highlight: target ? target.prompt.slice(0, 120) : undefined,
+      description: "Este ejercicio se quitará permanentemente del banco de preguntas.",
+      confirmLabel: "Sí, eliminar ejercicio",
+      onConfirm: async () => {
+        setBusy(true)
+        try {
+          const res = await fetch(`/api/teacher/exercises?id=${id}`, { method: "DELETE" })
+          if (res.ok) {
+            setMessage({ text: "Ejercicio eliminado del banco." })
+            await fetchExercisesForTopic(selectedTopicSlug, exerciseLevel)
+            await refreshTopics()
+          } else {
+            const data = await res.json().catch(() => ({}))
+            setMessage({ text: data.error ?? "No se pudo eliminar el ejercicio.", error: true })
+          }
+        } finally {
+          setBusy(false)
+        }
+      },
+    })
   }
 
   async function uploadPersistentPhotoAsset(file: File): Promise<string | null> {
@@ -3038,51 +3090,16 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                       </div>
 
                       {/* Optional Structure Diagram / Image */}
-                      <div className="flex flex-col gap-3 border border-border p-4 rounded-lg bg-secondary/20">
-                        <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                          <ImageIcon size={14} /> Imagen o Diagrama Explicativo de la Estructura (Opcional)
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          Se mostrará directamente debajo de Key Grammar Structures, antes de los Natural Examples.
-                        </span>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div className="flex flex-col gap-1">
-                            <label className="text-[11px] text-muted-foreground font-semibold">URL de la imagen</label>
-                            <input
-                              type="url"
-                              value={topicForm.imageUrl}
-                              onChange={(e) => setTopicForm({ ...topicForm, imageUrl: e.target.value })}
-                              className="input-field text-xs"
-                              placeholder="https://ejemplo.com/diagrama-estructura.png"
-                            />
-                          </div>
-                          <div className="flex flex-col gap-1">
-                            <label className="text-[11px] text-muted-foreground font-semibold">Pie de foto / Descripción</label>
-                            <input
-                              type="text"
-                              value={topicForm.imageCaption}
-                              onChange={(e) => setTopicForm({ ...topicForm, imageCaption: e.target.value })}
-                              className="input-field text-xs"
-                              placeholder="Diagrama de uso de los tiempos verbales..."
-                            />
-                          </div>
-                        </div>
-
-                        {topicForm.imageUrl.trim() && (
-                          <div className="mt-2 p-3 bg-card border border-border rounded flex flex-col items-center gap-2">
-                            <span className="text-[11px] text-muted-foreground">Vista previa de la imagen:</span>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={topicForm.imageUrl.trim()}
-                              alt={topicForm.imageCaption || "Structure Diagram Preview"}
-                              className="max-h-44 rounded object-contain border border-border shadow-sm"
-                              onError={(e) => {
-                                ;(e.target as HTMLElement).style.display = "none"
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
+                      <TopicDiagramField
+                        imageUrl={topicForm.imageUrl}
+                        imageCaption={topicForm.imageCaption}
+                        onChangeImageUrl={(url) =>
+                          setTopicForm((prev) => ({ ...prev, imageUrl: url }))
+                        }
+                        onChangeImageCaption={(caption) =>
+                          setTopicForm((prev) => ({ ...prev, imageCaption: caption }))
+                        }
+                      />
 
                       {/* Natural Examples */}
                       <div className="flex flex-col gap-3 border border-border p-4 rounded-lg bg-secondary/20">
@@ -5887,6 +5904,107 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             )
           }}
         />
+      )}
+
+      {confirmDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/45 backdrop-blur-[2px] p-4"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !confirmingAction) {
+              setConfirmDialog(null)
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-dialog-title"
+            className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-card-foreground shadow-2xl flex flex-col gap-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="bg-destructive/10 border border-destructive/25 text-destructive p-2.5 rounded-md shrink-0">
+                  <AlertTriangle size={18} />
+                </span>
+                <div className="flex flex-col gap-1">
+                  <h3
+                    id="confirm-dialog-title"
+                    className="font-serif text-xl font-semibold text-foreground leading-tight"
+                  >
+                    {confirmDialog.title}
+                  </h3>
+                  <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+                    Confirmación requerida
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmingAction) setConfirmDialog(null)
+                }}
+                disabled={confirmingAction}
+                className="icon-button size-8 shrink-0"
+                aria-label="Cerrar diálogo"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {confirmDialog.highlight && (
+                <div className="rounded border border-border bg-secondary/40 px-3 py-2 text-sm font-medium text-foreground break-words">
+                  {confirmDialog.highlight}
+                </div>
+              )}
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {confirmDialog.description}
+              </p>
+              {confirmDialog.consequences && confirmDialog.consequences.length > 0 && (
+                <ul className="list-disc pl-5 flex flex-col gap-1 text-xs text-muted-foreground">
+                  {confirmDialog.consequences.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                disabled={confirmingAction}
+                className="button-secondary min-h-10 py-2 px-4 text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={confirmingAction}
+                onClick={() => {
+                  if (confirmingAction) return
+                  const action = confirmDialog.onConfirm
+                  setConfirmingAction(true)
+                  void action().finally(() => {
+                    setConfirmingAction(false)
+                    setConfirmDialog(null)
+                  })
+                }}
+                className="button-danger min-h-10 py-2 px-4 text-sm inline-flex items-center gap-2 rounded-sm hover:opacity-90 disabled:opacity-50"
+              >
+                {confirmingAction ? (
+                  <>
+                    <RefreshCw size={14} className="animate-spin" />
+                    Eliminando…
+                  </>
+                ) : (
+                  confirmDialog.confirmLabel
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
