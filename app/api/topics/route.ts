@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [dbTopics, countRows] = await Promise.all([
+    const [dbTopics, countRows, tagResult] = await Promise.all([
       db
         .select()
         .from(topics)
@@ -28,9 +28,28 @@ export async function GET(request: Request) {
         .from(exercises)
         .where(eq(exercises.level, level))
         .groupBy(exercises.topicSlug),
+      db.execute(sql`
+        SELECT topic_slug, tag, count(*)::int AS cnt
+        FROM exercises, jsonb_array_elements_text(exercises.tags) AS tag
+        WHERE level = ${level}
+        GROUP BY topic_slug, tag
+      `),
     ])
 
     const countMap = new Map(countRows.map((row) => [row.topicSlug, Number(row.count) || 0]))
+    const tagCountsMap = new Map<string, Record<string, number>>()
+    const rawTagRows = Array.isArray((tagResult as { rows?: unknown[] })?.rows)
+      ? (tagResult as { rows: Array<{ topic_slug?: string; tag?: string; cnt?: number }> }).rows
+      : []
+    for (const r of rawTagRows) {
+      const slug = typeof r.topic_slug === "string" ? r.topic_slug : ""
+      const tag = typeof r.tag === "string" ? r.tag : ""
+      const cnt = Number(r.cnt) || 0
+      if (!slug || !tag || cnt <= 0) continue
+      const current = tagCountsMap.get(slug) ?? {}
+      current[tag] = (current[tag] ?? 0) + cnt
+      tagCountsMap.set(slug, current)
+    }
 
     if (dbTopics.length > 0) {
       return Response.json({
@@ -44,6 +63,7 @@ export async function GET(request: Request) {
             focus: t.focus ?? "",
             theory: t.theory ?? null,
             exerciseCount: countMap.get(t.slug) ?? 0,
+            tagCounts: tagCountsMap.get(t.slug) ?? {},
           })),
       })
     }
@@ -51,6 +71,7 @@ export async function GET(request: Request) {
     const catalogTopics: TopicDef[] = topicsForLevel(level).map((t) => ({
       ...t,
       exerciseCount: countMap.get(t.slug) ?? 0,
+      tagCounts: tagCountsMap.get(t.slug) ?? {},
     }))
     return Response.json({ topics: catalogTopics })
   } catch (error) {

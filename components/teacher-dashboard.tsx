@@ -60,6 +60,12 @@ import {
   type WordScramblePayload,
 } from "@/lib/exercise-payloads"
 import type { CaptureMode, ExerciseGenMode } from "@/lib/gemini"
+import {
+  EXERCISE_TRACKS,
+  defaultTagsForLevel,
+  getTrackMeta,
+  type ExerciseTrackId,
+} from "@/lib/exercise-tags"
 import { AudioWordBadge } from "@/components/audio-word-badge"
 import { TeacherMediaPicker } from "@/components/teacher-media-picker"
 import {
@@ -229,6 +235,7 @@ type ExerciseItem = {
   word: string | null
   phonetic: string | null
   spanishTranslation: string | null
+  tags?: string[]
   difficulty: string
   createdBy: string
   createdAt: string
@@ -253,6 +260,7 @@ type PreviewExerciseItem = {
   word: string
   phonetic: string
   spanishTranslation: string
+  tags?: string[]
   difficulty: string
   createdBy: string
 }
@@ -517,6 +525,14 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
   const [aiTier, setAiTier] = useState<"heavy" | "lightweight">("heavy")
   const [teacherNotes, setTeacherNotes] = useState("")
   const [exerciseTheme, setExerciseTheme] = useState("")
+  const [genTrackTag, setGenTrackTag] = useState<ExerciseTrackId>("kids")
+  const [manualTrackTag, setManualTrackTag] = useState<ExerciseTrackId>("kids")
+  const [bankTagFilter, setBankTagFilter] = useState<string>("all")
+
+  useEffect(() => {
+    const def = defaultTagsForLevel(exerciseLevel)[0]
+    setGenTrackTag(def)
+  }, [exerciseLevel])
   const quickExerciseThemes = [
     "Animales",
     "Comida",
@@ -1152,6 +1168,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
 
   // Exercise actions
   function resetExerciseForm() {
+    setManualTrackTag(defaultTagsForLevel(exerciseLevel)[0])
     setExerciseForm({
       exerciseType: "multiple_choice",
       prompt: "",
@@ -1645,6 +1662,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           body: JSON.stringify({
             id: editingExercise.id,
             ...bodyPayload,
+            tags: [manualTrackTag],
           }),
         })
         if (!res.ok) throw new Error("Failed to update exercise")
@@ -1657,6 +1675,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             topicSlug: selectedTopicSlug,
             level: exerciseLevel,
             ...bodyPayload,
+            tags: [manualTrackTag],
           }),
         })
         if (!res.ok) throw new Error("Failed to create exercise")
@@ -1760,6 +1779,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           previewOnly: previewBeforeSave,
           teacherNotes: teacherNotes.trim() || undefined,
           exerciseTheme: exerciseTheme.trim() || undefined,
+          tags: [genTrackTag],
           captureMode:
             aiMode === "cambridge_reading" ||
             aiMode === "cambridge_writing" ||
@@ -1852,6 +1872,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           previewOnly: true,
           teacherNotes: teacherNotes.trim() || undefined,
           exerciseTheme: exerciseTheme.trim() || undefined,
+          tags: [genTrackTag],
           captureMode:
             target.exerciseType === "cambridge_reading" ||
             target.exerciseType === "cambridge_writing" ||
@@ -1936,6 +1957,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           previewOnly: true,
           teacherNotes: teacherNotes.trim() || undefined,
           exerciseTheme: exerciseTheme.trim() || undefined,
+          tags: [genTrackTag],
           captureMode:
             aiMode === "cambridge_reading" ||
             aiMode === "cambridge_writing" ||
@@ -2008,7 +2030,10 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
             void _id
             void _sel
             void _m
-            return rest
+            return {
+              ...rest,
+              tags: Array.isArray(rest.tags) && rest.tags.length > 0 ? rest.tags : [genTrackTag],
+            }
           }),
         }),
       })
@@ -3692,7 +3717,23 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           {/* Teacher Prompt Observations + Exercise Theme + Cambridge Reading Book Capture */}
           <div className="bg-card border border-border p-4 flex flex-col gap-4 rounded-lg">
             <div className="flex flex-col gap-2">
-              <label className="flex flex-col gap-1.5 text-xs font-medium">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <label className="flex flex-col gap-1.5 text-xs font-medium sm:w-64 shrink-0">
+                <span>Área / Track del ejercicio</span>
+                <select
+                  value={genTrackTag}
+                  onChange={(e) => setGenTrackTag(e.target.value as ExerciseTrackId)}
+                  className="input-field text-xs py-2"
+                >
+                  {EXERCISE_TRACKS.map((track) => (
+                    <option key={track.id} value={track.id}>
+                      {track.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 text-xs font-medium flex-1">
                 <span className="flex items-center justify-between gap-2">
                   <span>Tema o palabras clave del ejercicio (opcional)</span>
                   {exerciseTheme.trim().length > 0 && (
@@ -3714,6 +3755,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                   maxLength={250}
                 />
               </label>
+            </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {quickExerciseThemes.map((label) => {
                   const isActive = exerciseTheme
@@ -5460,18 +5502,35 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                     </>
                   )}
 
-                  <label className="flex flex-col gap-1 text-xs font-medium">
-                    Difficulty
-                    <select
-                      value={exerciseForm.difficulty}
-                      onChange={(e) => setExerciseForm({ ...exerciseForm, difficulty: e.target.value })}
-                      className="input-field text-sm"
-                    >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
-                    </select>
-                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="flex flex-col gap-1 text-xs font-medium">
+                      Difficulty
+                      <select
+                        value={exerciseForm.difficulty}
+                        onChange={(e) => setExerciseForm({ ...exerciseForm, difficulty: e.target.value })}
+                        className="input-field text-sm"
+                      >
+                        <option value="easy">Easy</option>
+                        <option value="medium">Medium</option>
+                        <option value="hard">Hard</option>
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-xs font-medium">
+                      Área / Track
+                      <select
+                        value={manualTrackTag}
+                        onChange={(e) => setManualTrackTag(e.target.value as ExerciseTrackId)}
+                        className="input-field text-sm"
+                      >
+                        {EXERCISE_TRACKS.map((track) => (
+                          <option key={track.id} value={track.id}>
+                            {track.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
 
                   <label className="flex flex-col gap-1 text-xs font-medium">
                     Explanation
@@ -5508,9 +5567,36 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-semibold">
-                Exercises in Bank ({exercisesList.length})
+                Exercises in Bank (
+                {bankTagFilter === "all"
+                  ? exercisesList.length
+                  : exercisesList.filter((ex) =>
+                      (ex.tags ?? defaultTagsForLevel(ex.level)).includes(bankTagFilter),
+                    ).length}
+                {bankTagFilter !== "all" ? ` / ${exercisesList.length}` : ""})
               </h3>
               <div className="flex flex-wrap items-center gap-2">
+                {exercisesList.length > 0 && (
+                  <select
+                    value={bankTagFilter}
+                    onChange={(e) => setBankTagFilter(e.target.value)}
+                    className="input-field text-xs py-1 px-2.5 w-auto"
+                    aria-label="Filtrar por track"
+                  >
+                    <option value="all">Todos los tracks</option>
+                    {EXERCISE_TRACKS.map((track) => {
+                      const count = exercisesList.filter((ex) =>
+                        (ex.tags ?? defaultTagsForLevel(ex.level)).includes(track.id),
+                      ).length
+                      if (count === 0) return null
+                      return (
+                        <option key={track.id} value={track.id}>
+                          {track.label} ({count})
+                        </option>
+                      )
+                    })}
+                  </select>
+                )}
                 {exercisesList.length > 0 && (
                   <button
                     type="button"
@@ -5546,11 +5632,18 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
               </div>
             ) : (
               <div className="flex flex-col divide-y divide-border border border-border bg-card">
-                {exercisesList.map((ex, i) => {
+                {exercisesList
+                  .filter((ex) =>
+                    bankTagFilter === "all"
+                      ? true
+                      : (ex.tags ?? defaultTagsForLevel(ex.level)).includes(bankTagFilter),
+                  )
+                  .map((ex, i) => {
                   const exType: ExerciseType =
                     ex.exerciseType ??
                     (ex.options && ex.options.length > 0 ? "multiple_choice" : "open_response")
                   const typeMeta = EXERCISE_TYPE_LABELS[exType]
+                  const exTags = ex.tags && ex.tags.length > 0 ? ex.tags : defaultTagsForLevel(ex.level)
                   return (
                     <div key={ex.id} className="p-5 flex flex-col gap-3">
                       <div className="flex items-center justify-between">
@@ -5565,6 +5658,17 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           >
                             {typeMeta.shortEs}
                           </span>
+                          {exTags.map((tagId) => {
+                            const meta = getTrackMeta(tagId)
+                            return (
+                              <span
+                                key={tagId}
+                                className={`px-2 py-0.5 rounded border text-[10px] font-semibold uppercase tracking-wide ${meta.badgeClass}`}
+                              >
+                                {meta.shortLabel}
+                              </span>
+                            )
+                          })}
                           {ex.word && <AudioWordBadge word={ex.word} />}
                           <span className="tag text-[10px] uppercase font-mono">{ex.createdBy}</span>
                         </div>
@@ -5583,6 +5687,10 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail: string }) {
                           <button
                             onClick={() => {
                               setEditingExercise(ex)
+                              setManualTrackTag(
+                                (ex.tags?.[0] as ExerciseTrackId | undefined) ??
+                                  defaultTagsForLevel(ex.level)[0],
+                              )
                               const mp = exType === "match_pairs" ? (ex.payload as MatchPairsPayload | null) : null
                               const ws = exType === "word_scramble" ? (ex.payload as WordScramblePayload | null) : null
                               const fc = exType === "flashcard" ? (ex.payload as FlashcardPayload | null) : null

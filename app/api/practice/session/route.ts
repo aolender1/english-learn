@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { practiceRounds, topics as topicsTable } from "@/lib/db/schema"
 import { getSessionUser, jsonError } from "@/lib/api-auth"
+import { isValidExerciseTag } from "@/lib/exercise-tags"
 import { SESSION_SIZE, getOrCreateSessionQuestions, type PracticeMode } from "@/lib/practice-server"
 import { cefrLevels, type CefrLevel } from "@/lib/question-bank"
 import { findTopic } from "@/lib/topics"
@@ -10,7 +11,14 @@ import { findTopic } from "@/lib/topics"
 export async function POST(request: Request) {
   const user = await getSessionUser().catch(() => null)
 
-  let body: { level?: string; topicSlug?: string; practiceMode?: string; sessionSize?: number; kidsMode?: boolean }
+  let body: {
+    level?: string
+    topicSlug?: string
+    practiceMode?: string
+    sessionSize?: number
+    kidsMode?: boolean
+    tag?: string
+  }
   try {
     body = await request.json()
   } catch {
@@ -18,6 +26,7 @@ export async function POST(request: Request) {
   }
 
   const kidsMode = body.kidsMode === true
+  const tag = body.tag && isValidExerciseTag(body.tag) ? body.tag.trim().toLowerCase() : undefined
   const requestedSize =
     typeof body.sessionSize === "number" && Number.isFinite(body.sessionSize)
       ? Math.min(15, Math.max(3, Math.round(body.sessionSize)))
@@ -61,6 +70,7 @@ export async function POST(request: Request) {
     const exercises = await getOrCreateSessionQuestions(level, topic, practiceMode, {
       sessionSize: requestedSize,
       kidsMode,
+      tag,
     })
     if (exercises.length === 0) {
       return jsonError("Could not prepare exercises for this topic. Try again.", 502)

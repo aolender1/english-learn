@@ -9,6 +9,7 @@ import {
   normalizeExercisePayload,
   type ExerciseType,
 } from "@/lib/exercise-payloads"
+import { hasAdultOnlyTag, isValidExerciseTag } from "@/lib/exercise-tags"
 import { mapMediaRow, type MediaAssetRow } from "@/lib/media-service"
 import { findNotoMatchForExercise } from "@/lib/noto-emoji"
 import type { CefrLevel, Difficulty, Question } from "./question-bank"
@@ -216,8 +217,29 @@ export async function getOrCreateSessionQuestions(
   level: CefrLevel,
   topic: TopicDef,
   practiceMode: PracticeMode = "mixed",
-  options?: { sessionSize?: number; kidsMode?: boolean },
+  options?: { sessionSize?: number; kidsMode?: boolean; tag?: string },
 ): Promise<Question[]> {
+  const applyTagFilter = <T,>(items: T[], getTags: (item: T) => unknown): T[] => {
+    const requestedTag = options?.tag && isValidExerciseTag(options.tag) ? options.tag : undefined
+    if (requestedTag) {
+      const matched = items.filter((item) => {
+        const tags = getTags(item)
+        return Array.isArray(tags) && tags.some((t) => String(t).toLowerCase() === requestedTag)
+      })
+      return matched.length > 0 ? matched : items
+    }
+    if (options?.kidsMode === true) {
+      const kidsTagged = items.filter((item) => {
+        const tags = getTags(item)
+        return Array.isArray(tags) && tags.some((t) => String(t).toLowerCase() === "kids")
+      })
+      if (kidsTagged.length > 0) return kidsTagged
+      const kidFriendly = items.filter((item) => !hasAdultOnlyTag(getTags(item)))
+      return kidFriendly.length > 0 ? kidFriendly : items
+    }
+    return items
+  }
+
   try {
     const rows = await db
       .select({
@@ -229,7 +251,8 @@ export async function getOrCreateSessionQuestions(
       .where(and(eq(exercises.topicSlug, topic.slug), eq(exercises.level, level)))
 
     if (rows.length > 0) {
-      const picked = selectSessionRows(rows, (item) => item.exercise, practiceMode, options)
+      const filteredRows = applyTagFilter(rows, (item) => item.exercise.tags)
+      const picked = selectSessionRows(filteredRows, (item) => item.exercise, practiceMode, options)
       return picked.map((row) => mapRowToQuestion(row.exercise, level, row.mediaAsset))
     }
   } catch (error) {
@@ -240,7 +263,8 @@ export async function getOrCreateSessionQuestions(
   const backup = loadBackupSeed()
   const matching = backup.filter((item) => item.topicSlug === topic.slug && item.level === level)
   if (matching.length > 0) {
-    const picked = selectSessionRows(matching, (item) => item, practiceMode, options)
+    const filteredMatching = applyTagFilter(matching, (item) => item.tags)
+    const picked = selectSessionRows(filteredMatching, (item) => item, practiceMode, options)
     return picked.map((row) => mapRowToQuestion(row, level))
   }
 

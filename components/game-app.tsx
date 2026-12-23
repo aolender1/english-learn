@@ -180,6 +180,7 @@ export function GameApp({
   const [roundId, setRoundId] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [sessionError, setSessionError] = useState<string | null>(null)
+  const [selectedPracticeTag, setSelectedPracticeTag] = useState<string | undefined>(undefined)
   const [currentTopic, setCurrentTopic] = useState<TopicDef | null>(null)
   const [levelTopics, setLevelTopics] = useState<TopicDef[]>([])
   const [topicSearch, setTopicSearch] = useState("")
@@ -496,7 +497,7 @@ export function GameApp({
     }
   }
 
-  async function start(levelId: CefrLevel, chosenTopic?: TopicDef, updateUrl = true) {
+  async function start(levelId: CefrLevel, chosenTopic?: TopicDef, updateUrl = true, tag?: string) {
     setStarting(true)
     setSessionError(null)
     const activeTopic = chosenTopic || currentTopic || levelTopics[0] || topicCatalog.find((t) => t.level === levelId) || {
@@ -507,6 +508,8 @@ export function GameApp({
       focus: "General grammar",
     }
     setCurrentTopic(activeTopic)
+    const effectiveTag = tag !== undefined ? tag : chosenTopic && chosenTopic.slug !== currentTopic?.slug ? undefined : selectedPracticeTag
+    setSelectedPracticeTag(effectiveTag)
 
     if (updateUrl && typeof window !== "undefined") {
       window.history.pushState(null, "", `/${levelToSlug(levelId)}/${activeTopic.slug}`)
@@ -517,7 +520,11 @@ export function GameApp({
       const response = await fetch("/api/practice/session", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ level: levelId, topicSlug: activeTopic.slug }),
+        body: JSON.stringify({
+          level: levelId,
+          topicSlug: activeTopic.slug,
+          tag: effectiveTag || undefined,
+        }),
       })
 
       if (response.ok) {
@@ -1203,7 +1210,7 @@ export function GameApp({
               setLevelTopics((prev) => prev.map((t) => (t.slug === updated.slug ? updated : t)))
             }
           }}
-          onStartPractice={() => void start(level, currentTopic)}
+          onStartPractice={(tag) => void start(level, currentTopic, true, tag)}
           onBack={() => {
             setSessionError(null)
             setView("level")
@@ -1951,7 +1958,10 @@ export function GameApp({
           )}
 
           <div className="flex flex-wrap gap-3">
-            <button className="button-primary" onClick={() => start(level, currentTopic ?? undefined)}>
+            <button
+              className="button-primary"
+              onClick={() => start(level, currentTopic ?? undefined, true, selectedPracticeTag)}
+            >
               <RotateCcw aria-hidden="true" />
               Try this topic again
             </button>

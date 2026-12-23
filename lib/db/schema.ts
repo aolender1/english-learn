@@ -97,6 +97,7 @@ export const exercises = pgTable("exercises", {
   word: text("word"),
   phonetic: text("phonetic"),
   spanishTranslation: text("spanish_translation"),
+  tags: jsonb("tags").$type<string[]>().notNull().default(sql`'["general"]'::jsonb`),
   difficulty: text("difficulty").notNull().default("medium"),
   createdBy: text("created_by").notNull().default("system"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -110,6 +111,7 @@ export const exercises = pgTable("exercises", {
   index("idx_exercises_word").on(table.word),
   index("idx_exercises_type").on(table.exerciseType),
   index("idx_exercises_media_asset").on(table.mediaAssetId),
+  index("idx_exercises_tags").using("gin", table.tags),
 ])
 
 export const exerciseCache = pgTable("exercise_cache", {

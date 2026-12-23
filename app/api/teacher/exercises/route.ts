@@ -15,6 +15,7 @@ import {
   type PronunciationPayload,
   type WordScramblePayload,
 } from "@/lib/exercise-payloads"
+import { defaultTagsForLevel, sanitizeExerciseTags } from "@/lib/exercise-tags"
 import { mapMediaRow } from "@/lib/media-service"
 import type { CefrLevel, Difficulty } from "@/lib/question-bank"
 
@@ -34,6 +35,7 @@ type ExerciseInputBody = {
   word?: string
   phonetic?: string
   spanishTranslation?: string
+  tags?: string[]
   difficulty?: string
   createdBy?: string
 }
@@ -148,6 +150,7 @@ function validateAndPrepareExerciseInsert(
       word: item.word?.trim() || null,
       phonetic: item.phonetic?.trim() || null,
       spanishTranslation: item.spanishTranslation?.trim() || null,
+      tags: sanitizeExerciseTags(item.tags, defaultTagsForLevel(level)),
       difficulty: (item.difficulty as Difficulty) || "medium",
       createdBy: item.createdBy === "ai" ? "ai" : "teacher",
     },
@@ -309,6 +312,9 @@ export async function PUT(request: Request) {
     if (body.phonetic !== undefined) updateData.phonetic = body.phonetic.trim() || null
     if (body.spanishTranslation !== undefined) {
       updateData.spanishTranslation = body.spanishTranslation.trim() || null
+    }
+    if (Array.isArray(body.tags)) {
+      updateData.tags = sanitizeExerciseTags(body.tags, defaultTagsForLevel(body.level ?? "a2-key"))
     }
     if (body.difficulty !== undefined) updateData.difficulty = body.difficulty
 

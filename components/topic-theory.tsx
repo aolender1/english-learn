@@ -21,6 +21,7 @@ import {
 } from "lucide-react"
 import { AudioWordBadge } from "@/components/audio-word-badge"
 import { TopicDiagramField } from "@/components/topic-diagram-field"
+import { EXERCISE_TRACKS, getTrackMeta } from "@/lib/exercise-tags"
 import { cefrLevels, levelLabel, type CefrLevel } from "@/lib/question-bank"
 import { getDefaultTopicTheoryData, type TopicDef, type TopicTheoryData } from "@/lib/topics"
 import { useEffect } from "react"
@@ -28,7 +29,7 @@ import { useEffect } from "react"
 type TopicTheoryProps = {
   level: CefrLevel
   topic: TopicDef
-  onStartPractice: () => void
+  onStartPractice: (tag?: string) => void
   onStartFlashcards?: () => void
   onStartLivePractice?: () => void
   onStartPronunciationPractice?: () => void
@@ -60,6 +61,17 @@ export function TopicTheory({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+  const [selectedTag, setSelectedTag] = useState<string>("all")
+
+  useEffect(() => {
+    setSelectedTag("all")
+  }, [topic.slug, level])
+
+  const availableTracks = EXERCISE_TRACKS.map((track) => ({
+    ...track,
+    count: topic.tagCounts?.[track.id] ?? 0,
+  })).filter((track) => track.count > 0)
+  const totalTaggedCount = availableTracks.reduce((sum, t) => sum + t.count, 0)
 
   // Current Theory State synchronized with topic/level
   const initialTheory = getDefaultTopicTheoryData(topic, level)
@@ -620,6 +632,44 @@ export function TopicTheory({
             </div>
           )}
 
+          {/* Track Selector (shown only when topic has exercises in 2+ tracks) */}
+          {availableTracks.length >= 2 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-5 mt-2">
+              <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground mr-1">
+                Enfoque de práctica:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedTag("all")}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  selectedTag === "all"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Todos ({totalTaggedCount})
+              </button>
+              {availableTracks.map((track) => {
+                const meta = getTrackMeta(track.id)
+                const isSelected = selectedTag === track.id
+                return (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={() => setSelectedTag(track.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                      isSelected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    {meta.label} ({track.count})
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
           {/* Bottom CTA Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border pt-6 mt-4">
             <button onClick={onBack} className="button-secondary w-full sm:w-auto">
@@ -681,7 +731,7 @@ export function TopicTheory({
               )}
 
               <button
-                onClick={onStartPractice}
+                onClick={() => onStartPractice(selectedTag === "all" ? undefined : selectedTag)}
                 disabled={starting}
                 className="button-primary w-full sm:w-auto py-3 px-6 text-base font-semibold shadow-md flex items-center justify-center gap-2"
               >

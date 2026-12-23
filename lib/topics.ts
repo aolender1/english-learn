@@ -21,6 +21,7 @@ export type TopicDef = {
   theory?: TopicTheoryData | null
   enabled?: boolean
   exerciseCount?: number
+  tagCounts?: Record<string, number>
 }
 
 export const topicCatalog: TopicDef[] = [

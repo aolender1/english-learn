@@ -18,6 +18,7 @@ import {
   type SpeakingGenerationContext,
 } from "@/lib/gemini"
 import { extractYoutubeVideoId } from "@/lib/exercise-payloads"
+import { defaultTagsForLevel, getTrackMeta, sanitizeExerciseTags } from "@/lib/exercise-tags"
 import {
   cumulativeVocabulary,
   parseVocabularyCsv,
@@ -81,6 +82,7 @@ export async function POST(request: Request) {
     previewOnly?: boolean
     teacherNotes?: string
     exerciseTheme?: string
+    tags?: string[]
     captureMode?: string
     images?: Array<{ mimeType?: string; dataBase64?: string }>
     audioBase64?: { mimeType?: string; dataBase64?: string }
@@ -204,6 +206,14 @@ export async function POST(request: Request) {
   if (!topic) return jsonError("Topic not found for this level.", 404)
 
   const count = Math.min(20, Math.max(1, body.count || 5))
+  const resolvedTags = sanitizeExerciseTags(body.tags, defaultTagsForLevel(level))
+  const primaryTrack = getTrackMeta(resolvedTags[0])
+  const effectiveExerciseTheme =
+    primaryTrack.id !== "general" && primaryTrack.promptContext
+      ? exerciseTheme
+        ? `${primaryTrack.label} (${exerciseTheme})`
+        : primaryTrack.promptContext
+      : exerciseTheme || undefined
 
   try {
     const [existingRows] = await Promise.all([
@@ -233,7 +243,7 @@ export async function POST(request: Request) {
         runQa,
         existingPrompts,
         teacherNotes: teacherNotes || undefined,
-        exerciseTheme: exerciseTheme || undefined,
+        exerciseTheme: effectiveExerciseTheme,
         inlineImages,
         captureMode,
         listening,
@@ -279,6 +289,7 @@ export async function POST(request: Request) {
         word: item.word,
         phonetic: item.phonetic,
         spanishTranslation: item.spanish_translation,
+        tags: resolvedTags,
         difficulty: item.difficulty || difficultyForLevel(level),
         createdBy: "ai",
       }
