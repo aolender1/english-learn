@@ -224,7 +224,7 @@ export function FlashcardDeck({
             {isKids ? "¡Mazo completado! 🌟" : "¡Repaso completado!"}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Dominaste <strong>{masteredIds.length}</strong> tarjetas de <strong>{topicTitle}</strong> sin gastar IA.
+            Dominaste <strong>{masteredIds.length}</strong> tarjetas de <strong>{topicTitle}</strong>.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <button
