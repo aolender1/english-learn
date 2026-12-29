@@ -12,6 +12,7 @@ import {
   HelpCircle,
   Home,
   Keyboard,
+  Layers,
   ListChecks,
   Loader2,
   Lock,
@@ -860,6 +861,14 @@ export function GameApp({
               <BookA size={17} />
             </button>
             <a
+              href="/flashcards"
+              className="button-secondary min-h-9 px-3 py-1 text-xs font-semibold"
+              title="Flashcards visuales por tema (Colores, Animales, Acciones, etc.)"
+            >
+              <Layers size={14} className="text-primary" aria-hidden="true" />
+              <span className="hidden md:inline">Flashcards</span>
+            </a>
+            <a
               href="/kids"
               className="button-secondary min-h-9 px-3 py-1 text-xs font-semibold border-amber-400/70 bg-amber-50 text-amber-900 hover:bg-amber-100"
               title="Versión infantil visual y lúdica para Starters, Movers y Flyers"
@@ -944,6 +953,13 @@ export function GameApp({
             >
               <span aria-hidden="true">🌟</span>
               <span>Wordshift Kids (Pre A1 – A2)</span>
+            </a>
+            <a
+              href="/flashcards"
+              className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-secondary/80 rounded"
+            >
+              <Layers aria-hidden="true" className="text-primary" />
+              <span>Flashcards Visuales por Tema</span>
             </a>
             <button
               className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-secondary/80 rounded"
@@ -1178,7 +1194,8 @@ export function GameApp({
           isTeacher={user?.role === "teacher"}
           canUseAi={canUseAi}
           aiLockedReason={isPausedStudent ? "paused" : "guest"}
-          onStartFlashcards={() => {
+          onStartFlashcards={(tag) => {
+            setSelectedPracticeTag(tag)
             setSessionError(null)
             setView("flashcards")
           }}
@@ -1228,6 +1245,7 @@ export function GameApp({
           level={level}
           topicSlug={currentTopic.slug}
           topicTitle={currentTopic.title}
+          tag={selectedPracticeTag}
           onBack={() => setView("theory")}
         />
       )}

@@ -30,7 +30,7 @@ type TopicTheoryProps = {
   level: CefrLevel
   topic: TopicDef
   onStartPractice: (tag?: string) => void
-  onStartFlashcards?: () => void
+  onStartFlashcards?: (tag?: string) => void
   onStartLivePractice?: () => void
   onStartPronunciationPractice?: () => void
   canUseAi?: boolean
@@ -680,7 +680,7 @@ export function TopicTheory({
               {onStartFlashcards && (
                 <button
                   type="button"
-                  onClick={onStartFlashcards}
+                  onClick={() => onStartFlashcards(selectedTag === "all" ? undefined : selectedTag)}
                   disabled={starting}
                   className="button-secondary w-full sm:w-auto py-3 px-4 text-sm font-semibold"
                 >

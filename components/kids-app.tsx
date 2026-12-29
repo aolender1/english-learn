@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import { ExerciseMediaCard } from "@/components/exercise-media-card"
 import { FlashcardDeck } from "@/components/flashcard-deck"
+import { VocabFlashcards } from "@/components/vocab-flashcards"
 import {
   MatchPairsExercise,
   PronunciationExercise,
@@ -41,7 +42,7 @@ import {
 import type { CefrLevel, Question } from "@/lib/question-bank"
 import { topicsForLevel, type TopicDef } from "@/lib/topics"
 
-type KidsView = "islands" | "map" | "topic" | "play" | "flashcards" | "voice" | "results"
+type KidsView = "islands" | "map" | "topic" | "play" | "flashcards" | "vocab_flashcards" | "voice" | "results"
 
 type SessionUser = {
   id: string
@@ -326,6 +327,15 @@ export function KidsApp() {
           </button>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setView("vocab_flashcards")}
+              className="inline-flex items-center gap-1.5 rounded-2xl border-2 border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100"
+              title="Flashcards visuales por tema"
+            >
+              🎴 <span className="hidden sm:inline">Vocabulario</span>
+            </button>
+
             <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-amber-300 bg-amber-50 px-3 py-1 text-xs font-extrabold text-amber-900">
               <Star size={14} className="fill-amber-400 text-amber-500" />
               {totalStars}
@@ -417,6 +427,37 @@ export function KidsApp() {
                 </button>
               )
             })}
+          </div>
+
+          {/* Dedicated Thematic Visual Flashcards entry */}
+          <div className="kids-card flex flex-col md:flex-row items-center justify-between gap-5 border-amber-300 bg-gradient-to-r from-amber-50 via-pink-50/40 to-sky-50">
+            <div className="flex flex-col gap-2 text-center md:text-left">
+              <span className="inline-flex self-center md:self-start rounded-full bg-amber-200/80 px-3 py-1 text-xs font-extrabold text-amber-950">
+                ¡Nuevo! · Modo Imagen → Palabra
+              </span>
+              <h2 className="font-kids text-2xl md:text-3xl font-bold text-slate-900">
+                🎴 Flashcards Visuales por Tema
+              </h2>
+              <p className="text-sm font-medium text-slate-600 max-w-xl">
+                Colores, Animales, Acciones, Deportes, Comida, Ropa, Casa, Escuela y Transporte.
+                Mirá el dibujo, adiviná la palabra en inglés y escuchala.
+              </p>
+              <div className="flex flex-wrap justify-center md:justify-start gap-1.5 pt-1 text-xs font-bold text-slate-700">
+                <span className="rounded-full bg-white px-2.5 py-1 border border-slate-200">🎨 Colores</span>
+                <span className="rounded-full bg-white px-2.5 py-1 border border-slate-200">🐾 Animales</span>
+                <span className="rounded-full bg-white px-2.5 py-1 border border-slate-200">🏃 Acciones</span>
+                <span className="rounded-full bg-white px-2.5 py-1 border border-slate-200">⚽ Deportes</span>
+                <span className="rounded-full bg-white px-2.5 py-1 border border-slate-200">🍎 Comida</span>
+                <span className="rounded-full bg-white px-2.5 py-1 border border-slate-200">+5 temas</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setView("vocab_flashcards")}
+              className="kids-btn-primary shrink-0 whitespace-nowrap"
+            >
+              ¡Explorar los 10 temas! <ArrowRight size={18} />
+            </button>
           </div>
         </div>
       )}
@@ -611,6 +652,22 @@ export function KidsApp() {
             setStars(saveKidsTopicStars(selectedLevel, selectedTopic.slug, 2))
           }}
           onBack={() => setView("topic")}
+        />
+      )}
+
+      {/* =====================================================================
+       * VIEW 4B: THEMATIC VISUAL FLASHCARDS
+       * =================================================================== */}
+      {view === "vocab_flashcards" && (
+        <VocabFlashcards
+          theme="kids"
+          muted={muted}
+          backLabel="Volver a islas"
+          onBack={() => setView("islands")}
+          onDeckComplete={(deckId) => {
+            playKidSound("victory", muted)
+            setStars(saveKidsTopicStars("pre-a1-starters", `vocab-${deckId}`, 3))
+          }}
         />
       )}
 

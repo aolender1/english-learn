@@ -23,10 +23,50 @@ type FlashcardDeckProps = {
   topicTitle: string
   onBack: () => void
   theme?: "classic" | "kids"
+  tag?: string
   onComplete?: (masteredCount: number) => void
 }
 
 const SRS_STORAGE_KEY = "wordshift-srs-v1"
+
+function cleanForSpeech(text: string): string {
+  return text
+    .replace(/\s*→\s*/g, ", ")
+    .replace(/\s+\/\s+/g, ", ")
+    .replace(/\.{3,}/g, "")
+    .replace(/_{2,}/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function looksSpanishOnly(text: string): boolean {
+  if (/[¿¡áéíóúñü]/i.test(text)) return true
+  return /\b(regla|afirmativo|negativo|tercera|persona|contracci[oó]n|pregunta|traduce|uso|ejemplo)\b/i.test(
+    text,
+  )
+}
+
+function getSpeakableText(card: FlashcardDeckItem, flipped: boolean): string | null {
+  if (card.isBlankRecall) {
+    if (!flipped) return null
+    const target = card.exampleEn?.trim() || card.back?.trim()
+    return target ? cleanForSpeech(target) || null : null
+  }
+  if (!flipped) {
+    if (!card.front?.trim() || looksSpanishOnly(card.front)) return null
+    return cleanForSpeech(card.front) || null
+  }
+  if (card.exampleEn?.trim()) {
+    return cleanForSpeech(card.exampleEn) || null
+  }
+  if (card.front?.trim() && !looksSpanishOnly(card.front)) {
+    return cleanForSpeech(card.front) || null
+  }
+  if (card.back?.trim() && !looksSpanishOnly(card.back)) {
+    return cleanForSpeech(card.back) || null
+  }
+  return null
+}
 
 function speakWithRate(text: string, slow = false) {
   if (typeof window === "undefined") return
@@ -52,6 +92,7 @@ export function FlashcardDeck({
   topicTitle,
   onBack,
   theme = "classic",
+  tag,
   onComplete,
 }: FlashcardDeckProps) {
   const isKids = theme === "kids"
@@ -70,9 +111,10 @@ export function FlashcardDeck({
     setFlipped(false)
     setMasteredIds([])
     try {
-      const res = await fetch(
-        `/api/practice/flashcards?level=${encodeURIComponent(level)}&topicSlug=${encodeURIComponent(topicSlug)}`,
-      )
+      const params = new URLSearchParams({ level, topicSlug })
+      if (isKids) params.set("kidsMode", "true")
+      if (tag) params.set("tag", tag)
+      const res = await fetch(`/api/practice/flashcards?${params.toString()}`)
       const data = (await res.json().catch(() => ({}))) as {
         cards?: FlashcardDeckItem[]
         error?: string
@@ -86,13 +128,14 @@ export function FlashcardDeck({
     } finally {
       setLoading(false)
     }
-  }, [level, topicSlug])
+  }, [level, topicSlug, isKids, tag])
 
   useEffect(() => {
     void loadDeck()
   }, [loadDeck])
 
   const current = queue[0] ?? null
+  const speakText = current ? getSpeakableText(current, flipped) : null
 
   function saveSrsSummary(totalMastered: number) {
     if (typeof window === "undefined") return
@@ -251,11 +294,11 @@ export function FlashcardDeck({
                 </span>
               )}
             </div>
-            {(!current.isBlankRecall || flipped) && (
+            {speakText && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => speakWithRate(current.exampleEn || current.front, false)}
+                  onClick={() => speakWithRate(speakText, false)}
                   className="button-secondary py-1.5 px-3 text-xs min-h-8"
                   title="Escuchar pronunciación normal"
                 >
@@ -263,7 +306,7 @@ export function FlashcardDeck({
                 </button>
                 <button
                   type="button"
-                  onClick={() => speakWithRate(current.exampleEn || current.front, true)}
+                  onClick={() => speakWithRate(speakText, true)}
                   className="button-secondary py-1.5 px-3 text-xs min-h-8"
                   title="Escuchar más lento"
                 >

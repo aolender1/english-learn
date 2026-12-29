@@ -1,0 +1,2431 @@
+[
+  {
+    "id": "colors",
+    "titleEn": "Colors",
+    "titleEs": "Colores",
+    "descriptionEs": "Los colores básicos para describir todo lo que ves.",
+    "icon": "🎨",
+    "accentColor": "pink",
+    "cards": [
+      {
+        "id": "colors-red",
+        "slug": "red",
+        "en": "red",
+        "es": "rojo",
+        "microExampleEn": "A red apple.",
+        "microExampleEs": "Una manzana roja.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#ef4444"
+        },
+        "fallbackEmoji": "🔴"
+      },
+      {
+        "id": "colors-blue",
+        "slug": "blue",
+        "en": "blue",
+        "es": "azul",
+        "microExampleEn": "The blue sky.",
+        "microExampleEs": "El cielo azul.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#3b82f6"
+        },
+        "fallbackEmoji": "🔵"
+      },
+      {
+        "id": "colors-yellow",
+        "slug": "yellow",
+        "en": "yellow",
+        "es": "amarillo",
+        "microExampleEn": "A yellow sun.",
+        "microExampleEs": "Un sol amarillo.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#facc15"
+        },
+        "fallbackEmoji": "🟡"
+      },
+      {
+        "id": "colors-green",
+        "slug": "green",
+        "en": "green",
+        "es": "verde",
+        "microExampleEn": "A green frog.",
+        "microExampleEs": "Una rana verde.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#22c55e"
+        },
+        "fallbackEmoji": "🟢"
+      },
+      {
+        "id": "colors-orange",
+        "slug": "orange",
+        "en": "orange",
+        "es": "naranja",
+        "microExampleEn": "An orange tiger.",
+        "microExampleEs": "Un tigre naranja.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#f97316"
+        },
+        "fallbackEmoji": "🟠"
+      },
+      {
+        "id": "colors-purple",
+        "slug": "purple",
+        "en": "purple",
+        "es": "violeta / morado",
+        "microExampleEn": "A purple hat.",
+        "microExampleEs": "Un sombrero violeta.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#a855f7"
+        },
+        "fallbackEmoji": "🟣"
+      },
+      {
+        "id": "colors-pink",
+        "slug": "pink",
+        "en": "pink",
+        "es": "rosa",
+        "microExampleEn": "A pink dress.",
+        "microExampleEs": "Un vestido rosa.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#ec4899"
+        },
+        "fallbackEmoji": "🩷"
+      },
+      {
+        "id": "colors-brown",
+        "slug": "brown",
+        "en": "brown",
+        "es": "marrón",
+        "microExampleEn": "A brown bear.",
+        "microExampleEs": "Un oso marrón.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#92400e"
+        },
+        "fallbackEmoji": "🟤"
+      },
+      {
+        "id": "colors-black",
+        "slug": "black",
+        "en": "black",
+        "es": "negro",
+        "microExampleEn": "A black cat.",
+        "microExampleEs": "Un gato negro.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#1e293b"
+        },
+        "fallbackEmoji": "⚫"
+      },
+      {
+        "id": "colors-white",
+        "slug": "white",
+        "en": "white",
+        "es": "blanco",
+        "microExampleEn": "A white sheep.",
+        "microExampleEs": "Una oveja blanca.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#ffffff",
+          "borderHex": "#cbd5e1"
+        },
+        "fallbackEmoji": "⚪"
+      },
+      {
+        "id": "colors-grey",
+        "slug": "grey",
+        "en": "grey",
+        "es": "gris",
+        "microExampleEn": "A grey elephant.",
+        "microExampleEs": "Un elefante gris.",
+        "level": "pre-a1-starters",
+        "visual": {
+          "kind": "color",
+          "hex": "#94a3b8"
+        },
+        "fallbackEmoji": "🩶"
+      },
+      {
+        "id": "colors-light-blue",
+        "slug": "light-blue",
+        "en": "light blue",
+        "es": "celeste",
+        "microExampleEn": "A light blue bird.",
+        "microExampleEs": "Un pájaro celeste.",
+        "level": "a1-movers",
+        "visual": {
+          "kind": "color",
+          "hex": "#38bdf8"
+        },
+        "fallbackEmoji": "🩵"
+      }
+    ]
+  },
+  {
+    "id": "animals",
+    "titleEn": "Animals",
+    "titleEs": "Animales",
+    "descriptionEs": "Mascotas, animales de granja y salvajes.",
+    "icon": "🐾",
+    "accentColor": "emerald",
+    "cards": [
+      {
+        "id": "animals-dog",
+        "slug": "dog",
+        "en": "dog",
+        "es": "perro",
+        "microExampleEn": "A happy dog.",
+        "microExampleEs": "Un perro feliz.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly golden puppy sitting happily",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2517
+        },
+        "fallbackEmoji": "🐶"
+      },
+      {
+        "id": "animals-cat",
+        "slug": "cat",
+        "en": "cat",
+        "es": "gato",
+        "microExampleEn": "The cat sleeps.",
+        "microExampleEs": "El gato duerme.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute orange tabby cat sitting",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2406
+        },
+        "fallbackEmoji": "🐱"
+      },
+      {
+        "id": "animals-bird",
+        "slug": "bird",
+        "en": "bird",
+        "es": "pájaro",
+        "microExampleEn": "A small bird.",
+        "microExampleEs": "Un pájaro pequeño.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful little songbird perched",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 6923
+        },
+        "fallbackEmoji": "🐦"
+      },
+      {
+        "id": "animals-fish",
+        "slug": "fish",
+        "en": "fish",
+        "es": "pez",
+        "microExampleEn": "The fish swims.",
+        "microExampleEs": "El pez nada.",
+        "level": "pre-a1-starters",
+        "visualHint": "bright orange fish swimming",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 7199
+        },
+        "fallbackEmoji": "🐟"
+      },
+      {
+        "id": "animals-horse",
+        "slug": "horse",
+        "en": "horse",
+        "es": "caballo",
+        "microExampleEn": "A fast horse.",
+        "microExampleEs": "Un caballo rápido.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly brown horse standing",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2294
+        },
+        "fallbackEmoji": "🐴"
+      },
+      {
+        "id": "animals-cow",
+        "slug": "cow",
+        "en": "cow",
+        "es": "vaca",
+        "microExampleEn": "A big cow.",
+        "microExampleEs": "Una vaca grande.",
+        "level": "pre-a1-starters",
+        "visualHint": "black and white spotted cow",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2609
+        },
+        "fallbackEmoji": "🐮"
+      },
+      {
+        "id": "animals-pig",
+        "slug": "pig",
+        "en": "pig",
+        "es": "cerdo",
+        "microExampleEn": "A pink pig.",
+        "microExampleEs": "Un cerdo rosa.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute smiling pink pig",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2327
+        },
+        "fallbackEmoji": "🐷"
+      },
+      {
+        "id": "animals-sheep",
+        "slug": "sheep",
+        "en": "sheep",
+        "es": "oveja",
+        "microExampleEn": "A white sheep.",
+        "microExampleEs": "Una oveja blanca.",
+        "level": "pre-a1-starters",
+        "visualHint": "fluffy white sheep",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2489
+        },
+        "fallbackEmoji": "🐑"
+      },
+      {
+        "id": "animals-duck",
+        "slug": "duck",
+        "en": "duck",
+        "es": "pato",
+        "microExampleEn": "A yellow duck.",
+        "microExampleEs": "Un pato amarillo.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute duck standing or swimming",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 28477
+        },
+        "fallbackEmoji": "🦆"
+      },
+      {
+        "id": "animals-frog",
+        "slug": "frog",
+        "en": "frog",
+        "es": "rana",
+        "microExampleEn": "The frog jumps.",
+        "microExampleEs": "La rana salta.",
+        "level": "pre-a1-starters",
+        "visualHint": "smiling green frog sitting",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2543
+        },
+        "fallbackEmoji": "🐸"
+      },
+      {
+        "id": "animals-rabbit",
+        "slug": "rabbit",
+        "en": "rabbit",
+        "es": "conejo",
+        "microExampleEn": "A soft rabbit.",
+        "microExampleEs": "Un conejo suave.",
+        "level": "a1-movers",
+        "visualHint": "cute white bunny with long ears",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2351
+        },
+        "fallbackEmoji": "🐰"
+      },
+      {
+        "id": "animals-monkey",
+        "slug": "monkey",
+        "en": "monkey",
+        "es": "mono",
+        "microExampleEn": "A funny monkey.",
+        "microExampleEs": "Un mono gracioso.",
+        "level": "pre-a1-starters",
+        "visualHint": "playful brown monkey smiling",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2477
+        },
+        "fallbackEmoji": "🐵"
+      },
+      {
+        "id": "animals-lion",
+        "slug": "lion",
+        "en": "lion",
+        "es": "león",
+        "microExampleEn": "A strong lion.",
+        "microExampleEs": "Un león fuerte.",
+        "level": "a1-movers",
+        "visualHint": "friendly lion with big mane",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2449
+        },
+        "fallbackEmoji": "🦁"
+      },
+      {
+        "id": "animals-tiger",
+        "slug": "tiger",
+        "en": "tiger",
+        "es": "tigre",
+        "microExampleEn": "An orange tiger.",
+        "microExampleEs": "Un tigre naranja.",
+        "level": "pre-a1-starters",
+        "visualHint": "orange striped tiger smiling",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2590
+        },
+        "fallbackEmoji": "🐯"
+      },
+      {
+        "id": "animals-elephant",
+        "slug": "elephant",
+        "en": "elephant",
+        "es": "elefante",
+        "microExampleEn": "A huge elephant.",
+        "microExampleEs": "Un elefante enorme.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute grey elephant with big ears",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2372
+        },
+        "fallbackEmoji": "🐘"
+      },
+      {
+        "id": "animals-giraffe",
+        "slug": "giraffe",
+        "en": "giraffe",
+        "es": "jirafa",
+        "microExampleEn": "A tall giraffe.",
+        "microExampleEs": "Una jirafa alta.",
+        "level": "pre-a1-starters",
+        "visualHint": "tall spotted giraffe smiling",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2437
+        },
+        "fallbackEmoji": "🦒"
+      },
+      {
+        "id": "animals-snake",
+        "slug": "snake",
+        "en": "snake",
+        "es": "serpiente",
+        "microExampleEn": "A long snake.",
+        "microExampleEs": "Una serpiente larga.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly green coiled snake",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2568
+        },
+        "fallbackEmoji": "🐍"
+      },
+      {
+        "id": "animals-bear",
+        "slug": "bear",
+        "en": "bear",
+        "es": "oso",
+        "microExampleEn": "A brown bear.",
+        "microExampleEs": "Un oso marrón.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly brown bear sitting",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2488
+        },
+        "fallbackEmoji": "🐻"
+      }
+    ]
+  },
+  {
+    "id": "actions",
+    "titleEn": "Actions",
+    "titleEs": "Acciones",
+    "descriptionEs": "Verbos del día a día para decir qué hacés.",
+    "icon": "🏃",
+    "accentColor": "amber",
+    "cards": [
+      {
+        "id": "actions-run",
+        "slug": "run",
+        "en": "run",
+        "es": "correr",
+        "microExampleEn": "I run fast.",
+        "microExampleEs": "Corro rápido.",
+        "level": "pre-a1-starters",
+        "visualHint": "happy kid running forward",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2719
+        },
+        "fallbackEmoji": "🏃"
+      },
+      {
+        "id": "actions-jump",
+        "slug": "jump",
+        "en": "jump",
+        "es": "saltar",
+        "microExampleEn": "Jump up high!",
+        "microExampleEs": "¡Saltá bien alto!",
+        "level": "pre-a1-starters",
+        "visualHint": "happy kid jumping in the air",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2804
+        },
+        "fallbackEmoji": "🦘"
+      },
+      {
+        "id": "actions-swim",
+        "slug": "swim",
+        "en": "swim",
+        "es": "nadar",
+        "microExampleEn": "We swim here.",
+        "microExampleEs": "Nadamos acá.",
+        "level": "pre-a1-starters",
+        "visualHint": "child swimming in blue pool water",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 24903
+        },
+        "fallbackEmoji": "🏊"
+      },
+      {
+        "id": "actions-eat",
+        "slug": "eat",
+        "en": "eat",
+        "es": "comer",
+        "microExampleEn": "Eat your apple.",
+        "microExampleEs": "Comé tu manzana.",
+        "level": "pre-a1-starters",
+        "visualHint": "child happily eating food with spoon",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2349
+        },
+        "fallbackEmoji": "🍽️"
+      },
+      {
+        "id": "actions-drink",
+        "slug": "drink",
+        "en": "drink",
+        "es": "beber / tomar",
+        "microExampleEn": "Drink some water.",
+        "microExampleEs": "Tomá un poco de agua.",
+        "level": "pre-a1-starters",
+        "visualHint": "child drinking water from a glass",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2276
+        },
+        "fallbackEmoji": "🥤"
+      },
+      {
+        "id": "actions-sleep",
+        "slug": "sleep",
+        "en": "sleep",
+        "es": "dormir",
+        "microExampleEn": "Time to sleep.",
+        "microExampleEs": "Hora de dormir.",
+        "level": "pre-a1-starters",
+        "visualHint": "peaceful child sleeping in bed",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2369
+        },
+        "fallbackEmoji": "😴"
+      },
+      {
+        "id": "actions-read",
+        "slug": "read",
+        "en": "read",
+        "es": "leer",
+        "microExampleEn": "Read a book.",
+        "microExampleEs": "Leé un libro.",
+        "level": "pre-a1-starters",
+        "visualHint": "child reading an open picture book",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 5973
+        },
+        "fallbackEmoji": "📖"
+      },
+      {
+        "id": "actions-write",
+        "slug": "write",
+        "en": "write",
+        "es": "escribir",
+        "microExampleEn": "Write your name.",
+        "microExampleEs": "Escribí tu nombre.",
+        "level": "pre-a1-starters",
+        "visualHint": "child writing in notebook with pencil",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 8107
+        },
+        "fallbackEmoji": "✍️"
+      },
+      {
+        "id": "actions-draw",
+        "slug": "draw",
+        "en": "draw",
+        "es": "dibujar",
+        "microExampleEn": "Draw a sun.",
+        "microExampleEs": "Dibujá un sol.",
+        "level": "pre-a1-starters",
+        "visualHint": "child drawing a colorful picture with crayons",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 5506
+        },
+        "fallbackEmoji": "🖍️"
+      },
+      {
+        "id": "actions-sing",
+        "slug": "sing",
+        "en": "sing",
+        "es": "cantar",
+        "microExampleEn": "Sing a song.",
+        "microExampleEs": "Cantá una canción.",
+        "level": "pre-a1-starters",
+        "visualHint": "happy child singing with musical notes",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2315
+        },
+        "fallbackEmoji": "🎤"
+      },
+      {
+        "id": "actions-dance",
+        "slug": "dance",
+        "en": "dance",
+        "es": "bailar",
+        "microExampleEn": "Let's dance!",
+        "microExampleEs": "¡Bailemos!",
+        "level": "a1-movers",
+        "visualHint": "cheerful child dancing with arms up",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2652
+        },
+        "fallbackEmoji": "💃"
+      },
+      {
+        "id": "actions-walk",
+        "slug": "walk",
+        "en": "walk",
+        "es": "caminar",
+        "microExampleEn": "Walk to school.",
+        "microExampleEs": "Caminá a la escuela.",
+        "level": "pre-a1-starters",
+        "visualHint": "child walking happily along a path",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3251
+        },
+        "fallbackEmoji": "🚶"
+      },
+      {
+        "id": "actions-cook",
+        "slug": "cook",
+        "en": "cook",
+        "es": "cocinar",
+        "microExampleEn": "Dad can cook.",
+        "microExampleEs": "Papá sabe cocinar.",
+        "level": "a1-movers",
+        "visualHint": "person cooking in a pan with spatula",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2342
+        },
+        "fallbackEmoji": "👨‍🍳"
+      },
+      {
+        "id": "actions-fly",
+        "slug": "fly",
+        "en": "fly",
+        "es": "volar",
+        "microExampleEn": "Birds can fly.",
+        "microExampleEs": "Los pájaros pueden volar.",
+        "level": "pre-a1-starters",
+        "visualHint": "bird flying through the sky",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 16113
+        },
+        "fallbackEmoji": "🕊️"
+      },
+      {
+        "id": "actions-climb",
+        "slug": "climb",
+        "en": "climb",
+        "es": "trepar / escalar",
+        "microExampleEn": "Climb the tree.",
+        "microExampleEs": "Trepá al árbol.",
+        "level": "a1-movers",
+        "visualHint": "child climbing a ladder or tree",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 8226
+        },
+        "fallbackEmoji": "🧗"
+      },
+      {
+        "id": "actions-kick",
+        "slug": "kick",
+        "en": "kick",
+        "es": "patear",
+        "microExampleEn": "Kick the ball.",
+        "microExampleEs": "Pateá la pelota.",
+        "level": "pre-a1-starters",
+        "visualHint": "child kicking a soccer ball",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 5961
+        },
+        "fallbackEmoji": "🦵"
+      },
+      {
+        "id": "actions-laugh",
+        "slug": "laugh",
+        "en": "laugh",
+        "es": "reír",
+        "microExampleEn": "They laugh loud.",
+        "microExampleEs": "Se ríen fuerte.",
+        "level": "a1-movers",
+        "visualHint": "happy child laughing joyfully",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 30393
+        },
+        "fallbackEmoji": "😂"
+      },
+      {
+        "id": "actions-play",
+        "slug": "play",
+        "en": "play",
+        "es": "jugar",
+        "microExampleEn": "Play with toys.",
+        "microExampleEs": "Jugá con juguetes.",
+        "level": "pre-a1-starters",
+        "visualHint": "kids playing happily with toys",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2439
+        },
+        "fallbackEmoji": "🧸"
+      }
+    ]
+  },
+  {
+    "id": "sports",
+    "titleEn": "Sports",
+    "titleEs": "Deportes",
+    "descriptionEs": "Deportes y juegos para moverse y divertirse.",
+    "icon": "⚽",
+    "accentColor": "sky",
+    "cards": [
+      {
+        "id": "sports-football",
+        "slug": "football",
+        "en": "football",
+        "es": "fútbol",
+        "microExampleEn": "I play football.",
+        "microExampleEs": "Juego al fútbol.",
+        "level": "pre-a1-starters",
+        "visualHint": "classic black and white soccer ball",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 7137
+        },
+        "fallbackEmoji": "⚽"
+      },
+      {
+        "id": "sports-basketball",
+        "slug": "basketball",
+        "en": "basketball",
+        "es": "básquet",
+        "microExampleEn": "Bounce the ball.",
+        "microExampleEs": "Picá la pelota.",
+        "level": "pre-a1-starters",
+        "visualHint": "orange basketball and hoop",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 4918
+        },
+        "fallbackEmoji": "🏀"
+      },
+      {
+        "id": "sports-tennis",
+        "slug": "tennis",
+        "en": "tennis",
+        "es": "tenis",
+        "microExampleEn": "Play tennis today.",
+        "microExampleEs": "Jugá al tenis hoy.",
+        "level": "pre-a1-starters",
+        "visualHint": "tennis racket and yellow ball",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10158
+        },
+        "fallbackEmoji": "🎾"
+      },
+      {
+        "id": "sports-swimming",
+        "slug": "swimming",
+        "en": "swimming",
+        "es": "natación",
+        "microExampleEn": "I love swimming.",
+        "microExampleEs": "Me encanta nadar.",
+        "level": "pre-a1-starters",
+        "visualHint": "swimmer in pool lane with goggles",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 25038
+        },
+        "fallbackEmoji": "🏊"
+      },
+      {
+        "id": "sports-cycling",
+        "slug": "cycling",
+        "en": "cycling",
+        "es": "ciclismo",
+        "microExampleEn": "Go cycling outside.",
+        "microExampleEs": "Salí a andar en bici.",
+        "level": "a1-movers",
+        "visualHint": "kid riding a bicycle with helmet",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 9699
+        },
+        "fallbackEmoji": "🚴"
+      },
+      {
+        "id": "sports-baseball",
+        "slug": "baseball",
+        "en": "baseball",
+        "es": "béisbol",
+        "microExampleEn": "Hit the baseball.",
+        "microExampleEs": "Pegale a la pelota.",
+        "level": "pre-a1-starters",
+        "visualHint": "baseball bat, glove, and ball",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 8660
+        },
+        "fallbackEmoji": "⚾"
+      },
+      {
+        "id": "sports-hockey",
+        "slug": "hockey",
+        "en": "hockey",
+        "es": "hockey",
+        "microExampleEn": "She plays hockey.",
+        "microExampleEs": "Ella juega al hockey.",
+        "level": "pre-a1-starters",
+        "visualHint": "hockey stick and ball",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10161
+        },
+        "fallbackEmoji": "🏑"
+      },
+      {
+        "id": "sports-badminton",
+        "slug": "badminton",
+        "en": "badminton",
+        "es": "bádminton",
+        "microExampleEn": "Play badminton here.",
+        "microExampleEs": "Jugá al bádminton acá.",
+        "level": "pre-a1-starters",
+        "visualHint": "badminton racket and shuttlecock",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 4969
+        },
+        "fallbackEmoji": "🏸"
+      },
+      {
+        "id": "sports-skateboarding",
+        "slug": "skateboarding",
+        "en": "skateboarding",
+        "es": "skate",
+        "microExampleEn": "Skateboarding is fun.",
+        "microExampleEs": "El skate es divertido.",
+        "level": "pre-a1-starters",
+        "visualHint": "kid riding a colorful skateboard",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2507
+        },
+        "fallbackEmoji": "🛹"
+      },
+      {
+        "id": "sports-skiing",
+        "slug": "skiing",
+        "en": "skiing",
+        "es": "esquí",
+        "microExampleEn": "We go skiing.",
+        "microExampleEs": "Vamos a esquiar.",
+        "level": "a2-flyers",
+        "visualHint": "person skiing on white snow",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 16701
+        },
+        "fallbackEmoji": "⛷️"
+      },
+      {
+        "id": "sports-gymnastics",
+        "slug": "gymnastics",
+        "en": "gymnastics",
+        "es": "gimnasia",
+        "microExampleEn": "She does gymnastics.",
+        "microExampleEs": "Ella hace gimnasia.",
+        "level": "a2-flyers",
+        "visualHint": "child doing a cartwheel on mat",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 27109
+        },
+        "fallbackEmoji": "🤸"
+      },
+      {
+        "id": "sports-boxing",
+        "slug": "boxing",
+        "en": "boxing",
+        "es": "boxeo",
+        "microExampleEn": "Red boxing gloves.",
+        "microExampleEs": "Guantes rojos de boxeo.",
+        "level": "a2-flyers",
+        "visualHint": "pair of red boxing gloves",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 8981
+        },
+        "fallbackEmoji": "🥊"
+      },
+      {
+        "id": "sports-surfing",
+        "slug": "surfing",
+        "en": "surfing",
+        "es": "surf",
+        "microExampleEn": "Surf the wave.",
+        "microExampleEs": "Surfeá la ola.",
+        "level": "a2-flyers",
+        "visualHint": "person surfing on a blue wave",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 32930
+        },
+        "fallbackEmoji": "🏄"
+      },
+      {
+        "id": "sports-table-tennis",
+        "slug": "table-tennis",
+        "en": "table tennis",
+        "es": "ping-pong",
+        "microExampleEn": "Play table tennis.",
+        "microExampleEs": "Jugá al ping-pong.",
+        "level": "pre-a1-starters",
+        "visualHint": "ping pong paddle and small ball",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10164
+        },
+        "fallbackEmoji": "🏓"
+      }
+    ]
+  },
+  {
+    "id": "food",
+    "titleEn": "Food & Drinks",
+    "titleEs": "Comida y Bebidas",
+    "descriptionEs": "Frutas, comidas ricas y bebidas favoritas.",
+    "icon": "🍎",
+    "accentColor": "orange",
+    "cards": [
+      {
+        "id": "food-apple",
+        "slug": "apple",
+        "en": "apple",
+        "es": "manzana",
+        "microExampleEn": "A sweet apple.",
+        "microExampleEs": "Una manzana dulce.",
+        "level": "pre-a1-starters",
+        "visualHint": "shiny red apple with green leaf",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2462
+        },
+        "fallbackEmoji": "🍎"
+      },
+      {
+        "id": "food-banana",
+        "slug": "banana",
+        "en": "banana",
+        "es": "banana / plátano",
+        "microExampleEn": "Peel the banana.",
+        "microExampleEs": "Pelá la banana.",
+        "level": "pre-a1-starters",
+        "visualHint": "ripe yellow banana",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 9054
+        },
+        "fallbackEmoji": "🍌"
+      },
+      {
+        "id": "food-orange",
+        "slug": "orange",
+        "en": "orange",
+        "es": "naranja",
+        "microExampleEn": "Fresh orange juice.",
+        "microExampleEs": "Jugo de naranja fresco.",
+        "level": "pre-a1-starters",
+        "visualHint": "bright round orange fruit with leaf",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2483
+        },
+        "fallbackEmoji": "🍊"
+      },
+      {
+        "id": "food-bread",
+        "slug": "bread",
+        "en": "bread",
+        "es": "pan",
+        "microExampleEn": "Warm brown bread.",
+        "microExampleEs": "Pan tibio.",
+        "level": "pre-a1-starters",
+        "visualHint": "golden loaf of bread with slices",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10230
+        },
+        "fallbackEmoji": "🍞"
+      },
+      {
+        "id": "food-cheese",
+        "slug": "cheese",
+        "en": "cheese",
+        "es": "queso",
+        "microExampleEn": "I like cheese.",
+        "microExampleEs": "Me gusta el queso.",
+        "level": "a1-movers",
+        "visualHint": "yellow wedge of cheese with holes",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2541
+        },
+        "fallbackEmoji": "🧀"
+      },
+      {
+        "id": "food-milk",
+        "slug": "milk",
+        "en": "milk",
+        "es": "leche",
+        "microExampleEn": "Drink your milk.",
+        "microExampleEs": "Tomá tu leche.",
+        "level": "pre-a1-starters",
+        "visualHint": "glass of white milk with carton",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2445
+        },
+        "fallbackEmoji": "🥛"
+      },
+      {
+        "id": "food-water",
+        "slug": "water",
+        "en": "water",
+        "es": "agua",
+        "microExampleEn": "Cold fresh water.",
+        "microExampleEs": "Agua fresca.",
+        "level": "pre-a1-starters",
+        "visualHint": "clear glass of fresh water",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2248
+        },
+        "fallbackEmoji": "💧"
+      },
+      {
+        "id": "food-cake",
+        "slug": "cake",
+        "en": "cake",
+        "es": "torta / pastel",
+        "microExampleEn": "A birthday cake.",
+        "microExampleEs": "Una torta de cumpleaños.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful birthday cake with candles",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2579
+        },
+        "fallbackEmoji": "🎂"
+      },
+      {
+        "id": "food-egg",
+        "slug": "egg",
+        "en": "egg",
+        "es": "huevo",
+        "microExampleEn": "One white egg.",
+        "microExampleEs": "Un huevo blanco.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple brown and white egg",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2427
+        },
+        "fallbackEmoji": "🥚"
+      },
+      {
+        "id": "food-pizza",
+        "slug": "pizza",
+        "en": "pizza",
+        "es": "pizza",
+        "microExampleEn": "Hot yummy pizza.",
+        "microExampleEs": "Pizza caliente rica.",
+        "level": "a1-movers",
+        "visualHint": "cheesy pizza slice with tomato sauce",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2527
+        },
+        "fallbackEmoji": "🍕"
+      },
+      {
+        "id": "food-burger",
+        "slug": "burger",
+        "en": "burger",
+        "es": "hamburguesa",
+        "microExampleEn": "A big burger.",
+        "microExampleEs": "Una hamburguesa grande.",
+        "level": "pre-a1-starters",
+        "visualHint": "tasty burger with lettuce and cheese",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 26122
+        },
+        "fallbackEmoji": "🍔"
+      },
+      {
+        "id": "food-carrot",
+        "slug": "carrot",
+        "en": "carrot",
+        "es": "zanahoria",
+        "microExampleEn": "An orange carrot.",
+        "microExampleEs": "Una zanahoria naranja.",
+        "level": "pre-a1-starters",
+        "visualHint": "bright orange carrot with green top",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2619
+        },
+        "fallbackEmoji": "🥕"
+      },
+      {
+        "id": "food-tomato",
+        "slug": "tomato",
+        "en": "tomato",
+        "es": "tomate",
+        "microExampleEn": "A red tomato.",
+        "microExampleEs": "Un tomate rojo.",
+        "level": "pre-a1-starters",
+        "visualHint": "plump red tomato with green stem",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2594
+        },
+        "fallbackEmoji": "🍅"
+      },
+      {
+        "id": "food-ice-cream",
+        "slug": "ice-cream",
+        "en": "ice cream",
+        "es": "helado",
+        "microExampleEn": "Cold ice cream.",
+        "microExampleEs": "Helado frío.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful ice cream cone",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 39483
+        },
+        "fallbackEmoji": "🍦"
+      },
+      {
+        "id": "food-juice",
+        "slug": "juice",
+        "en": "juice",
+        "es": "jugo",
+        "microExampleEn": "Apple juice, please.",
+        "microExampleEs": "Jugo de manzana, por favor.",
+        "level": "pre-a1-starters",
+        "visualHint": "glass of orange juice with straw",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 11463
+        },
+        "fallbackEmoji": "🧃"
+      },
+      {
+        "id": "food-rice",
+        "slug": "rice",
+        "en": "rice",
+        "es": "arroz",
+        "microExampleEn": "A bowl of rice.",
+        "microExampleEs": "Un bowl de arroz.",
+        "level": "pre-a1-starters",
+        "visualHint": "warm bowl of white rice",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 6911
+        },
+        "fallbackEmoji": "🍚"
+      },
+      {
+        "id": "food-chicken",
+        "slug": "chicken",
+        "en": "chicken",
+        "es": "pollo",
+        "microExampleEn": "Rice and chicken.",
+        "microExampleEs": "Arroz con pollo.",
+        "level": "pre-a1-starters",
+        "visualHint": "cooked roast chicken leg on plate",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 24815
+        },
+        "fallbackEmoji": "🍗"
+      },
+      {
+        "id": "food-chocolate",
+        "slug": "chocolate",
+        "en": "chocolate",
+        "es": "chocolate",
+        "microExampleEn": "Sweet brown chocolate.",
+        "microExampleEs": "Chocolate dulce.",
+        "level": "pre-a1-starters",
+        "visualHint": "brown bar of chocolate",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2334
+        },
+        "fallbackEmoji": "🍫"
+      }
+    ]
+  },
+  {
+    "id": "body",
+    "titleEn": "Body",
+    "titleEs": "Cuerpo",
+    "descriptionEs": "Las partes de la cara y el cuerpo.",
+    "icon": "🖐️",
+    "accentColor": "rose",
+    "cards": [
+      {
+        "id": "body-head",
+        "slug": "head",
+        "en": "head",
+        "es": "cabeza",
+        "microExampleEn": "Touch your head.",
+        "microExampleEs": "Tocate la cabeza.",
+        "level": "pre-a1-starters",
+        "visualHint": "arrow pointing to a child's head",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2673
+        },
+        "fallbackEmoji": "🗣️"
+      },
+      {
+        "id": "body-hair",
+        "slug": "hair",
+        "en": "hair",
+        "es": "pelo / cabello",
+        "microExampleEn": "Long brown hair.",
+        "microExampleEs": "Pelo largo marrón.",
+        "level": "pre-a1-starters",
+        "visualHint": "clean illustration highlighting hair",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2851
+        },
+        "fallbackEmoji": "💇"
+      },
+      {
+        "id": "body-eye",
+        "slug": "eye",
+        "en": "eye",
+        "es": "ojo",
+        "microExampleEn": "Two big eyes.",
+        "microExampleEs": "Dos ojos grandes.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly cartoon eye",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 6573
+        },
+        "fallbackEmoji": "👁️"
+      },
+      {
+        "id": "body-ear",
+        "slug": "ear",
+        "en": "ear",
+        "es": "oreja",
+        "microExampleEn": "Listen with ears.",
+        "microExampleEs": "Escuchá con las orejas.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple friendly ear illustration",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2871
+        },
+        "fallbackEmoji": "👂"
+      },
+      {
+        "id": "body-nose",
+        "slug": "nose",
+        "en": "nose",
+        "es": "nariz",
+        "microExampleEn": "A small nose.",
+        "microExampleEs": "Una nariz pequeña.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple nose illustration",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2887
+        },
+        "fallbackEmoji": "👃"
+      },
+      {
+        "id": "body-mouth",
+        "slug": "mouth",
+        "en": "mouth",
+        "es": "boca",
+        "microExampleEn": "Open your mouth.",
+        "microExampleEs": "Abrí la boca.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly smiling mouth",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2663
+        },
+        "fallbackEmoji": "👄"
+      },
+      {
+        "id": "body-tooth",
+        "slug": "tooth",
+        "en": "tooth",
+        "es": "diente",
+        "microExampleEn": "Brush your tooth.",
+        "microExampleEs": "Cepillá tu diente.",
+        "level": "a1-movers",
+        "visualHint": "clean shiny white tooth",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10267
+        },
+        "fallbackEmoji": "🦷"
+      },
+      {
+        "id": "body-hand",
+        "slug": "hand",
+        "en": "hand",
+        "es": "mano",
+        "microExampleEn": "Wave your hand.",
+        "microExampleEs": "Saludá con la mano.",
+        "level": "pre-a1-starters",
+        "visualHint": "open friendly hand waving",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2928
+        },
+        "fallbackEmoji": "✋"
+      },
+      {
+        "id": "body-finger",
+        "slug": "finger",
+        "en": "finger",
+        "es": "dedo",
+        "microExampleEn": "One little finger.",
+        "microExampleEs": "Un dedito.",
+        "level": "a2-flyers",
+        "visualHint": "hand pointing with one finger highlighted",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3298
+        },
+        "fallbackEmoji": "☝️"
+      },
+      {
+        "id": "body-arm",
+        "slug": "arm",
+        "en": "arm",
+        "es": "brazo",
+        "microExampleEn": "Raise your arm.",
+        "microExampleEs": "Levantá el brazo.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple illustration highlighting an arm",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2669
+        },
+        "fallbackEmoji": "💪"
+      },
+      {
+        "id": "body-leg",
+        "slug": "leg",
+        "en": "leg",
+        "es": "pierna",
+        "microExampleEn": "Two strong legs.",
+        "microExampleEs": "Dos piernas fuertes.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple illustration highlighting a leg",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 8666
+        },
+        "fallbackEmoji": "🦵"
+      },
+      {
+        "id": "body-foot",
+        "slug": "foot",
+        "en": "foot",
+        "es": "pie",
+        "microExampleEn": "My left foot.",
+        "microExampleEs": "Mi pie izquierdo.",
+        "level": "pre-a1-starters",
+        "visualHint": "clean bare foot illustration",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2841
+        },
+        "fallbackEmoji": "🦶"
+      },
+      {
+        "id": "body-face",
+        "slug": "face",
+        "en": "face",
+        "es": "cara",
+        "microExampleEn": "Wash your face.",
+        "microExampleEs": "Lavate la cara.",
+        "level": "pre-a1-starters",
+        "visualHint": "happy smiling child's face",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2684
+        },
+        "fallbackEmoji": "😊"
+      },
+      {
+        "id": "body-back",
+        "slug": "back",
+        "en": "back",
+        "es": "espalda",
+        "microExampleEn": "On my back.",
+        "microExampleEs": "En mi espalda.",
+        "level": "a1-movers",
+        "visualHint": "person seen from behind with back highlighted",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2748
+        },
+        "fallbackEmoji": "🧍"
+      },
+      {
+        "id": "body-knee",
+        "slug": "knee",
+        "en": "knee",
+        "es": "rodilla",
+        "microExampleEn": "Bend your knee.",
+        "microExampleEs": "Doblá la rodilla.",
+        "level": "a2-flyers",
+        "visualHint": "leg illustration with knee highlighted",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2810
+        },
+        "fallbackEmoji": "🦵"
+      }
+    ]
+  },
+  {
+    "id": "clothes",
+    "titleEn": "Clothes",
+    "titleEs": "Ropa",
+    "descriptionEs": "Prendas y accesorios para vestirse.",
+    "icon": "👕",
+    "accentColor": "violet",
+    "cards": [
+      {
+        "id": "clothes-shirt",
+        "slug": "shirt",
+        "en": "shirt",
+        "es": "camisa",
+        "microExampleEn": "A white shirt.",
+        "microExampleEs": "Una camisa blanca.",
+        "level": "pre-a1-starters",
+        "visualHint": "neat collared button-up shirt",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2308
+        },
+        "fallbackEmoji": "👔"
+      },
+      {
+        "id": "clothes-t-shirt",
+        "slug": "t-shirt",
+        "en": "T-shirt",
+        "es": "remera / camiseta",
+        "microExampleEn": "My blue T-shirt.",
+        "microExampleEs": "Mi remera azul.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple bright blue t-shirt",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2309
+        },
+        "fallbackEmoji": "👕"
+      },
+      {
+        "id": "clothes-trousers",
+        "slug": "trousers",
+        "en": "trousers",
+        "es": "pantalón",
+        "microExampleEn": "Long grey trousers.",
+        "microExampleEs": "Pantalón gris largo.",
+        "level": "pre-a1-starters",
+        "visualHint": "pair of casual trousers",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2565
+        },
+        "fallbackEmoji": "👖"
+      },
+      {
+        "id": "clothes-dress",
+        "slug": "dress",
+        "en": "dress",
+        "es": "vestido",
+        "microExampleEn": "A pretty dress.",
+        "microExampleEs": "Un vestido lindo.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful cute dress",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2613
+        },
+        "fallbackEmoji": "👗"
+      },
+      {
+        "id": "clothes-skirt",
+        "slug": "skirt",
+        "en": "skirt",
+        "es": "pollera / falda",
+        "microExampleEn": "A red skirt.",
+        "microExampleEs": "Una pollera roja.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple pleated skirt",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2391
+        },
+        "fallbackEmoji": "👗"
+      },
+      {
+        "id": "clothes-jacket",
+        "slug": "jacket",
+        "en": "jacket",
+        "es": "campera / chaqueta",
+        "microExampleEn": "Wear your jacket.",
+        "microExampleEs": "Ponete tu campera.",
+        "level": "pre-a1-starters",
+        "visualHint": "cozy zip-up jacket",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2319
+        },
+        "fallbackEmoji": "🧥"
+      },
+      {
+        "id": "clothes-coat",
+        "slug": "coat",
+        "en": "coat",
+        "es": "abrigo / tapado",
+        "microExampleEn": "A warm coat.",
+        "microExampleEs": "Un abrigo calentito.",
+        "level": "a1-movers",
+        "visualHint": "long warm winter coat",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2242
+        },
+        "fallbackEmoji": "🧥"
+      },
+      {
+        "id": "clothes-hat",
+        "slug": "hat",
+        "en": "hat",
+        "es": "sombrero / gorro",
+        "microExampleEn": "A big hat.",
+        "microExampleEs": "Un sombrero grande.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute sun hat or classic hat",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2572
+        },
+        "fallbackEmoji": "👒"
+      },
+      {
+        "id": "clothes-cap",
+        "slug": "cap",
+        "en": "cap",
+        "es": "gorra",
+        "microExampleEn": "A cool cap.",
+        "microExampleEs": "Una gorra copada.",
+        "level": "pre-a1-starters",
+        "visualHint": "sporty baseball cap",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2411
+        },
+        "fallbackEmoji": "🧢"
+      },
+      {
+        "id": "clothes-shoe",
+        "slug": "shoe",
+        "en": "shoe",
+        "es": "zapato / zapatilla",
+        "microExampleEn": "One red shoe.",
+        "microExampleEs": "Un zapato rojo.",
+        "level": "pre-a1-starters",
+        "visualHint": "single neat sneaker shoe",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 32922
+        },
+        "fallbackEmoji": "👟"
+      },
+      {
+        "id": "clothes-boots",
+        "slug": "boots",
+        "en": "boots",
+        "es": "botas",
+        "microExampleEn": "Rain boots ready.",
+        "microExampleEs": "Botas de lluvia listas.",
+        "level": "pre-a1-starters",
+        "visualHint": "pair of yellow rain boots",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2287
+        },
+        "fallbackEmoji": "👢"
+      },
+      {
+        "id": "clothes-sock",
+        "slug": "sock",
+        "en": "sock",
+        "es": "media / calcetín",
+        "microExampleEn": "A striped sock.",
+        "microExampleEs": "Una media rayada.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful striped sock",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 8339
+        },
+        "fallbackEmoji": "🧦"
+      },
+      {
+        "id": "clothes-glasses",
+        "slug": "glasses",
+        "en": "glasses",
+        "es": "anteojos / gafas",
+        "microExampleEn": "Grandpa wears glasses.",
+        "microExampleEs": "El abuelo usa anteojos.",
+        "level": "pre-a1-starters",
+        "visualHint": "pair of eyeglasses",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3329
+        },
+        "fallbackEmoji": "👓"
+      },
+      {
+        "id": "clothes-shorts",
+        "slug": "shorts",
+        "en": "shorts",
+        "es": "short / pantalón corto",
+        "microExampleEn": "Green summer shorts.",
+        "microExampleEs": "Shorts verdes de verano.",
+        "level": "pre-a1-starters",
+        "visualHint": "pair of sporty summer shorts",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 13638
+        },
+        "fallbackEmoji": "🩳"
+      },
+      {
+        "id": "clothes-scarf",
+        "slug": "scarf",
+        "en": "scarf",
+        "es": "bufanda",
+        "microExampleEn": "A long scarf.",
+        "microExampleEs": "Una bufanda larga.",
+        "level": "a1-movers",
+        "visualHint": "cozy striped winter scarf",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2290
+        },
+        "fallbackEmoji": "🧣"
+      }
+    ]
+  },
+  {
+    "id": "house",
+    "titleEn": "House",
+    "titleEs": "Casa",
+    "descriptionEs": "Habitaciones, muebles y objetos del hogar.",
+    "icon": "🏠",
+    "accentColor": "teal",
+    "cards": [
+      {
+        "id": "house-house",
+        "slug": "house",
+        "en": "house",
+        "es": "casa",
+        "microExampleEn": "A cozy house.",
+        "microExampleEs": "Una casa acogedora.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute house with red roof and garden",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2317
+        },
+        "fallbackEmoji": "🏠"
+      },
+      {
+        "id": "house-bed",
+        "slug": "bed",
+        "en": "bed",
+        "es": "cama",
+        "microExampleEn": "In my bed.",
+        "microExampleEs": "En mi cama.",
+        "level": "pre-a1-starters",
+        "visualHint": "cozy bed with pillow and blanket",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2304
+        },
+        "fallbackEmoji": "🛏️"
+      },
+      {
+        "id": "house-chair",
+        "slug": "chair",
+        "en": "chair",
+        "es": "silla",
+        "microExampleEn": "Sit on chair.",
+        "microExampleEs": "Sentate en la silla.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple wooden chair",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3155
+        },
+        "fallbackEmoji": "🪑"
+      },
+      {
+        "id": "house-table",
+        "slug": "table",
+        "en": "table",
+        "es": "mesa",
+        "microExampleEn": "On the table.",
+        "microExampleEs": "Sobre la mesa.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple wooden dining table",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 37873
+        },
+        "fallbackEmoji": "🪵"
+      },
+      {
+        "id": "house-sofa",
+        "slug": "sofa",
+        "en": "sofa",
+        "es": "sofá / sillón",
+        "microExampleEn": "A soft sofa.",
+        "microExampleEs": "Un sofá suave.",
+        "level": "pre-a1-starters",
+        "visualHint": "comfortable colorful sofa",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2571
+        },
+        "fallbackEmoji": "🛋️"
+      },
+      {
+        "id": "house-lamp",
+        "slug": "lamp",
+        "en": "lamp",
+        "es": "lámpara",
+        "microExampleEn": "Turn on lamp.",
+        "microExampleEs": "Prendé la lámpara.",
+        "level": "pre-a1-starters",
+        "visualHint": "warm glowing table lamp",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 4937
+        },
+        "fallbackEmoji": "💡"
+      },
+      {
+        "id": "house-door",
+        "slug": "door",
+        "en": "door",
+        "es": "puerta",
+        "microExampleEn": "Open the door.",
+        "microExampleEs": "Abrí la puerta.",
+        "level": "pre-a1-starters",
+        "visualHint": "wooden front door with handle",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3244
+        },
+        "fallbackEmoji": "🚪"
+      },
+      {
+        "id": "house-window",
+        "slug": "window",
+        "en": "window",
+        "es": "ventana",
+        "microExampleEn": "Look out window.",
+        "microExampleEs": "Mirá por la ventana.",
+        "level": "pre-a1-starters",
+        "visualHint": "bright window with blue sky outside",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 24465
+        },
+        "fallbackEmoji": "🪟"
+      },
+      {
+        "id": "house-kitchen",
+        "slug": "kitchen",
+        "en": "kitchen",
+        "es": "cocina",
+        "microExampleEn": "In the kitchen.",
+        "microExampleEs": "En la cocina.",
+        "level": "pre-a1-starters",
+        "visualHint": "neat cozy kitchen room",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10753
+        },
+        "fallbackEmoji": "🍳"
+      },
+      {
+        "id": "house-bathroom",
+        "slug": "bathroom",
+        "en": "bathroom",
+        "es": "baño",
+        "microExampleEn": "Clean the bathroom.",
+        "microExampleEs": "Limpiá el baño.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple bathroom with sink and tub",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 5921
+        },
+        "fallbackEmoji": "🛁"
+      },
+      {
+        "id": "house-bedroom",
+        "slug": "bedroom",
+        "en": "bedroom",
+        "es": "dormitorio",
+        "microExampleEn": "My sunny bedroom.",
+        "microExampleEs": "Mi dormitorio soleado.",
+        "level": "pre-a1-starters",
+        "visualHint": "kid's bedroom with bed and lamp",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 5988
+        },
+        "fallbackEmoji": "🛌"
+      },
+      {
+        "id": "house-garden",
+        "slug": "garden",
+        "en": "garden",
+        "es": "jardín",
+        "microExampleEn": "Flowers in garden.",
+        "microExampleEs": "Flores en el jardín.",
+        "level": "pre-a1-starters",
+        "visualHint": "sunny green garden with flowers",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 37986
+        },
+        "fallbackEmoji": "🌻"
+      },
+      {
+        "id": "house-clock",
+        "slug": "clock",
+        "en": "clock",
+        "es": "reloj de pared",
+        "microExampleEn": "Check the clock.",
+        "microExampleEs": "Mirá el reloj.",
+        "level": "pre-a1-starters",
+        "visualHint": "round wall clock with hands",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 5561
+        },
+        "fallbackEmoji": "🕰️"
+      },
+      {
+        "id": "house-mirror",
+        "slug": "mirror",
+        "en": "mirror",
+        "es": "espejo",
+        "microExampleEn": "A clean mirror.",
+        "microExampleEs": "Un espejo limpio.",
+        "level": "pre-a1-starters",
+        "visualHint": "oval framed wall mirror",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2385
+        },
+        "fallbackEmoji": "🪞"
+      },
+      {
+        "id": "house-television",
+        "slug": "television",
+        "en": "television",
+        "es": "televisor",
+        "microExampleEn": "Watch the television.",
+        "microExampleEs": "Mirá la tele.",
+        "level": "pre-a1-starters",
+        "visualHint": "flat screen TV",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 25498
+        },
+        "fallbackEmoji": "📺"
+      },
+      {
+        "id": "house-fridge",
+        "slug": "fridge",
+        "en": "fridge",
+        "es": "heladera / nevera",
+        "microExampleEn": "Milk in fridge.",
+        "microExampleEs": "Leche en la heladera.",
+        "level": "a2-flyers",
+        "visualHint": "clean kitchen refrigerator",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3272
+        },
+        "fallbackEmoji": "🧊"
+      }
+    ]
+  },
+  {
+    "id": "school",
+    "titleEn": "School",
+    "titleEs": "Escuela",
+    "descriptionEs": "Útiles, materiales y palabras del aula.",
+    "icon": "🎒",
+    "accentColor": "indigo",
+    "cards": [
+      {
+        "id": "school-school",
+        "slug": "school",
+        "en": "school",
+        "es": "escuela",
+        "microExampleEn": "Go to school.",
+        "microExampleEs": "Ir a la escuela.",
+        "level": "pre-a1-starters",
+        "visualHint": "cheerful school building",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3082
+        },
+        "fallbackEmoji": "🏫"
+      },
+      {
+        "id": "school-teacher",
+        "slug": "teacher",
+        "en": "teacher",
+        "es": "maestro/a / profe",
+        "microExampleEn": "Our kind teacher.",
+        "microExampleEs": "Nuestra profe amable.",
+        "level": "pre-a1-starters",
+        "visualHint": "smiling teacher next to board",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2457
+        },
+        "fallbackEmoji": "👩‍🏫"
+      },
+      {
+        "id": "school-book",
+        "slug": "book",
+        "en": "book",
+        "es": "libro",
+        "microExampleEn": "Open your book.",
+        "microExampleEs": "Abrí tu libro.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful closed storybook",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2450
+        },
+        "fallbackEmoji": "📘"
+      },
+      {
+        "id": "school-pencil",
+        "slug": "pencil",
+        "en": "pencil",
+        "es": "lápiz",
+        "microExampleEn": "A yellow pencil.",
+        "microExampleEs": "Un lápiz amarillo.",
+        "level": "pre-a1-starters",
+        "visualHint": "sharpened yellow wooden pencil",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2440
+        },
+        "fallbackEmoji": "✏️"
+      },
+      {
+        "id": "school-pen",
+        "slug": "pen",
+        "en": "pen",
+        "es": "lapicera / bolígrafo",
+        "microExampleEn": "A blue pen.",
+        "microExampleEs": "Una lapicera azul.",
+        "level": "pre-a1-starters",
+        "visualHint": "simple blue ballpoint pen",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 10313
+        },
+        "fallbackEmoji": "🖊️"
+      },
+      {
+        "id": "school-eraser",
+        "slug": "eraser",
+        "en": "rubber / eraser",
+        "es": "goma de borrar",
+        "microExampleEn": "Use an eraser.",
+        "microExampleEs": "Usá una goma.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute pink and blue eraser",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2409
+        },
+        "fallbackEmoji": "🧽"
+      },
+      {
+        "id": "school-ruler",
+        "slug": "ruler",
+        "en": "ruler",
+        "es": "regla",
+        "microExampleEn": "A long ruler.",
+        "microExampleEs": "Una regla larga.",
+        "level": "pre-a1-starters",
+        "visualHint": "wooden measuring ruler",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2815
+        },
+        "fallbackEmoji": "📏"
+      },
+      {
+        "id": "school-desk",
+        "slug": "desk",
+        "en": "desk",
+        "es": "escritorio / banco",
+        "microExampleEn": "On my desk.",
+        "microExampleEs": "En mi escritorio.",
+        "level": "pre-a1-starters",
+        "visualHint": "clean wooden school desk",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 36285
+        },
+        "fallbackEmoji": "🪑"
+      },
+      {
+        "id": "school-school-bag",
+        "slug": "school-bag",
+        "en": "school bag",
+        "es": "mochila",
+        "microExampleEn": "Pack your bag.",
+        "microExampleEs": "Armá tu mochila.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful kid's school backpack",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2475
+        },
+        "fallbackEmoji": "🎒"
+      },
+      {
+        "id": "school-crayon",
+        "slug": "crayon",
+        "en": "crayon",
+        "es": "crayón",
+        "microExampleEn": "A red crayon.",
+        "microExampleEs": "Un crayón rojo.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful wax crayon",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 4951
+        },
+        "fallbackEmoji": "🖍️"
+      },
+      {
+        "id": "school-board",
+        "slug": "board",
+        "en": "board",
+        "es": "pizarrón",
+        "microExampleEn": "Look at board.",
+        "microExampleEs": "Mirá el pizarrón.",
+        "level": "pre-a1-starters",
+        "visualHint": "green classroom chalkboard",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 36659
+        },
+        "fallbackEmoji": "🧑‍🏫"
+      },
+      {
+        "id": "school-computer",
+        "slug": "computer",
+        "en": "computer",
+        "es": "computadora",
+        "microExampleEn": "Use the computer.",
+        "microExampleEs": "Usá la computadora.",
+        "level": "pre-a1-starters",
+        "visualHint": "modern desktop computer screen",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2487
+        },
+        "fallbackEmoji": "💻"
+      },
+      {
+        "id": "school-paper",
+        "slug": "paper",
+        "en": "paper",
+        "es": "papel / hoja",
+        "microExampleEn": "White drawing paper.",
+        "microExampleEs": "Papel blanco para dibujar.",
+        "level": "pre-a1-starters",
+        "visualHint": "stack of clean white paper sheets",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2398
+        },
+        "fallbackEmoji": "📄"
+      },
+      {
+        "id": "school-scissors",
+        "slug": "scissors",
+        "en": "scissors",
+        "es": "tijera",
+        "microExampleEn": "Cut with scissors.",
+        "microExampleEs": "Cortá con tijera.",
+        "level": "a2-flyers",
+        "visualHint": "kid-safe rounded scissors",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 4964
+        },
+        "fallbackEmoji": "✂️"
+      },
+      {
+        "id": "school-notebook",
+        "slug": "notebook",
+        "en": "notebook",
+        "es": "cuaderno",
+        "microExampleEn": "My English notebook.",
+        "microExampleEs": "Mi cuaderno de inglés.",
+        "level": "a1-movers",
+        "visualHint": "spiral-bound school notebook",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2359
+        },
+        "fallbackEmoji": "📓"
+      },
+      {
+        "id": "school-classroom",
+        "slug": "classroom",
+        "en": "classroom",
+        "es": "aula / salón",
+        "microExampleEn": "In the classroom.",
+        "microExampleEs": "En el aula.",
+        "level": "pre-a1-starters",
+        "visualHint": "bright school classroom with desks",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 9814
+        },
+        "fallbackEmoji": "🏫"
+      }
+    ]
+  },
+  {
+    "id": "transport",
+    "titleEn": "Transport",
+    "titleEs": "Transporte",
+    "descriptionEs": "Vehículos para viajar por tierra, agua y aire.",
+    "icon": "🚗",
+    "accentColor": "cyan",
+    "cards": [
+      {
+        "id": "transport-car",
+        "slug": "car",
+        "en": "car",
+        "es": "auto / coche",
+        "microExampleEn": "A red car.",
+        "microExampleEs": "Un auto rojo.",
+        "level": "pre-a1-starters",
+        "visualHint": "friendly shiny red car",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2339
+        },
+        "fallbackEmoji": "🚗"
+      },
+      {
+        "id": "transport-bus",
+        "slug": "bus",
+        "en": "bus",
+        "es": "colectivo / autobús",
+        "microExampleEn": "Take the bus.",
+        "microExampleEs": "Tomá el colectivo.",
+        "level": "pre-a1-starters",
+        "visualHint": "bright yellow city bus",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2262
+        },
+        "fallbackEmoji": "🚌"
+      },
+      {
+        "id": "transport-bike",
+        "slug": "bike",
+        "en": "bike",
+        "es": "bicicleta",
+        "microExampleEn": "Ride my bike.",
+        "microExampleEs": "Ando en mi bici.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful kid's bicycle",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2277
+        },
+        "fallbackEmoji": "🚲"
+      },
+      {
+        "id": "transport-train",
+        "slug": "train",
+        "en": "train",
+        "es": "tren",
+        "microExampleEn": "A long train.",
+        "microExampleEs": "Un tren largo.",
+        "level": "pre-a1-starters",
+        "visualHint": "classic passenger train on tracks",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2603
+        },
+        "fallbackEmoji": "🚂"
+      },
+      {
+        "id": "transport-plane",
+        "slug": "plane",
+        "en": "plane",
+        "es": "avión",
+        "microExampleEn": "The plane flies.",
+        "microExampleEs": "El avión vuela.",
+        "level": "pre-a1-starters",
+        "visualHint": "white passenger airplane flying",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 9205
+        },
+        "fallbackEmoji": "✈️"
+      },
+      {
+        "id": "transport-boat",
+        "slug": "boat",
+        "en": "boat",
+        "es": "bote / lancha",
+        "microExampleEn": "A small boat.",
+        "microExampleEs": "Un bote pequeño.",
+        "level": "pre-a1-starters",
+        "visualHint": "cute sailboat on blue water",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2273
+        },
+        "fallbackEmoji": "⛵"
+      },
+      {
+        "id": "transport-ship",
+        "slug": "ship",
+        "en": "ship",
+        "es": "barco",
+        "microExampleEn": "A huge ship.",
+        "microExampleEs": "Un barco enorme.",
+        "level": "pre-a1-starters",
+        "visualHint": "big cruise ship on ocean",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 21421
+        },
+        "fallbackEmoji": "🚢"
+      },
+      {
+        "id": "transport-truck",
+        "slug": "truck",
+        "en": "truck",
+        "es": "camión",
+        "microExampleEn": "A blue truck.",
+        "microExampleEs": "Un camión azul.",
+        "level": "pre-a1-starters",
+        "visualHint": "sturdy delivery truck",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 3232
+        },
+        "fallbackEmoji": "🚚"
+      },
+      {
+        "id": "transport-motorbike",
+        "slug": "motorbike",
+        "en": "motorbike",
+        "es": "moto",
+        "microExampleEn": "A fast motorbike.",
+        "microExampleEs": "Una moto rápida.",
+        "level": "pre-a1-starters",
+        "visualHint": "sporty red motorcycle",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2480
+        },
+        "fallbackEmoji": "🏍️"
+      },
+      {
+        "id": "transport-helicopter",
+        "slug": "helicopter",
+        "en": "helicopter",
+        "es": "helicóptero",
+        "microExampleEn": "Look, a helicopter!",
+        "microExampleEs": "¡Mirá, un helicóptero!",
+        "level": "pre-a1-starters",
+        "visualHint": "bright helicopter in sky",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2421
+        },
+        "fallbackEmoji": "🚁"
+      },
+      {
+        "id": "transport-taxi",
+        "slug": "taxi",
+        "en": "taxi",
+        "es": "taxi",
+        "microExampleEn": "Call a taxi.",
+        "microExampleEs": "Llamá un taxi.",
+        "level": "a1-movers",
+        "visualHint": "yellow taxi cab",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2580
+        },
+        "fallbackEmoji": "🚕"
+      },
+      {
+        "id": "transport-rocket",
+        "slug": "rocket",
+        "en": "rocket",
+        "es": "cohete",
+        "microExampleEn": "Zoom, a rocket!",
+        "microExampleEs": "¡Zuum, un cohete!",
+        "level": "a2-flyers",
+        "visualHint": "colorful toy space rocket flying",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2344
+        },
+        "fallbackEmoji": "🚀"
+      },
+      {
+        "id": "transport-scooter",
+        "slug": "scooter",
+        "en": "scooter",
+        "es": "monopatín / scooter",
+        "microExampleEn": "Ride your scooter.",
+        "microExampleEs": "Andá en tu monopatín.",
+        "level": "a1-movers",
+        "visualHint": "kid's kick scooter",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2508
+        },
+        "fallbackEmoji": "🛴"
+      },
+      {
+        "id": "transport-skateboard",
+        "slug": "skateboard",
+        "en": "skateboard",
+        "es": "patineta / skate",
+        "microExampleEn": "My new skateboard.",
+        "microExampleEs": "Mi patineta nueva.",
+        "level": "pre-a1-starters",
+        "visualHint": "colorful wooden skateboard",
+        "visual": {
+          "kind": "arasaac",
+          "pictogramId": 2507
+        },
+        "fallbackEmoji": "🛹"
+      }
+    ]
+  }
+]

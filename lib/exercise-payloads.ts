@@ -700,7 +700,7 @@ export function buildAutoFlashcards(params: {
     })
   }
 
-  // 2. Non-placeholder topic theory formulas (Concept / Rule cards)
+  // 2. Non-placeholder topic theory examples (each entry holds its own paired en/es/tip)
   const validExamples = (params.theory?.examples ?? []).filter(
     (ex) =>
       ex?.en?.trim() &&
@@ -709,23 +709,6 @@ export function buildAutoFlashcards(params: {
       !isGenericPlaceholderText(ex.es),
   )
 
-  for (let i = 0; i < (params.theory?.formula ?? []).length; i++) {
-    const formula = params.theory!.formula![i]
-    if (!formula?.label?.trim() || !formula?.text?.trim()) continue
-    if (isGenericPlaceholderText(formula.label) || isGenericPlaceholderText(formula.text)) continue
-    const matchingEx = validExamples[i]
-    pushCard({
-      id: `theory-formula-${i}`,
-      category: "Regla clave",
-      front: formula.label.trim(),
-      back: formula.text.trim(),
-      exampleEn: matchingEx?.en?.trim(),
-      exampleEs: matchingEx?.es?.trim(),
-      source: "theory",
-    })
-  }
-
-  // 3. Non-placeholder topic theory examples
   for (let i = 0; i < validExamples.length; i++) {
     const ex = validExamples[i]
     pushCard({
@@ -819,6 +802,29 @@ export function buildAutoFlashcards(params: {
     const spanish = ex.spanishTranslation?.trim() || ""
     const word = ex.word?.trim() || ""
     const explanation = ex.explanation?.trim() || undefined
+    const rawPromptTrimmed = ex.prompt.trim()
+    const isTranslationPrompt = /^traduc[ií]\b/i.test(rawPromptTrimmed)
+
+    if (isTranslationPrompt && canonicalAnswer) {
+      pushCard({
+        id: `ex-trans-${ex.id}`,
+        category: "Traducción",
+        isBlankRecall: true,
+        front: cleanedPrompt,
+        back: canonicalAnswer,
+        exampleEn: canonicalAnswer,
+        exampleEs: cleanedPrompt,
+        phonetic: ex.phonetic?.trim() || undefined,
+        ruleTip: explanation,
+        media: ex.media ?? findNotoMatchForExercise(canonicalAnswer, word, canonicalAnswer),
+        source: "exercise",
+      })
+      continue
+    }
+
+    if (!hasBlank && /^responde\b/i.test(rawPromptTrimmed)) {
+      continue
+    }
 
     if (hasBlank && canonicalAnswer) {
       pushCard({
